@@ -120,14 +120,14 @@ public final class JdbcSecurityLogRepository implements SecurityLogRepository, S
 
     @Override
     public Optional<Instant> findLatest(SecurityEventType type, String subject) {
-        Instant latest = jdbc.sql("""
-                        select max(occurred_at) as latest from security_log
-                        where event_type = :type and subject_name = :subject""")
+        return jdbc.sql("""
+                        select occurred_at from security_log
+                        where event_type = :type and subject_name = :subject
+                        order by occurred_at desc limit 1""")
                 .param("type", type.name())
                 .param("subject", SecurityEvent.clean(subject))
-                .query((rs, n) -> Timestamps.read(rs, "latest"))
-                .single();
-        return Optional.ofNullable(latest);
+                .query((rs, n) -> Timestamps.read(rs, "occurred_at"))
+                .optional();
     }
 
     @Override

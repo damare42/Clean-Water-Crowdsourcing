@@ -188,14 +188,16 @@ public final class JdbcAccountRepository implements ServerAccountRepository {
 
     @Override
     public List<AccountSummary> findAllSummaries() {
-        return jdbc.sql("select " + COLUMNS + " from accounts where deleted_at is null order by username_key")
+        // Byte-wise order, like the in-memory and SQLite repositories (not the database locale's).
+        return List.copyOf(jdbc.sql("select " + COLUMNS + " from accounts where deleted_at is null"
+                        + " order by username_key collate \"C\"")
                 .query((rs, n) -> {
                     StoredAccount a = map(rs);
                     return new AccountSummary(a.account().getId(), a.account().getType(),
                             a.account().getFname(), a.account().getLname(), a.account().getEmail(),
                             a.banned());
                 })
-                .list();
+                .list());
     }
 
     @Override

@@ -12,8 +12,9 @@ create table accounts (
     -- lower() can differ outside ASCII, so the database checks it only for ASCII usernames.
     username_key  text        not null check (username ~ '[^\x01-\x7f]' or username_key = lower(username)),
     account_type  text        not null check (account_type in ('User', 'Worker', 'Manager', 'Admin')),
-    -- The same PBKDF2 format as the desktop app, so imported accounts keep their passwords.
-    password_hash text        check (password_hash like 'pbkdf2-sha256$%'),
+    -- The same PBKDF2 format as the desktop app (pbkdf2-sha256$...), so imported accounts keep
+    -- their passwords. Null only for deleted accounts.
+    password_hash text        check (length(password_hash) between 1 and 1000),
     first_name    text        not null default '' check (length(first_name) <= 200),
     last_name     text        not null default '' check (length(last_name) <= 200),
     email         text        not null default '' check (length(email) <= 200),

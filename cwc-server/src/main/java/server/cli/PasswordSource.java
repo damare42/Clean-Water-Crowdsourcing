@@ -34,11 +34,12 @@ public interface PasswordSource {
      */
     static PasswordSource firstLine(Reader in) {
         return id -> {
+            // One more than the limit, for a "\r" before the line break.
             char[] buffer = new char[MAX_LENGTH + 1];
             int length = 0;
             int c;
             while ((c = in.read()) >= 0 && c != '\n') {
-                if (length == buffer.length) {
+                if (length == buffer.length || (length == MAX_LENGTH && c != '\r')) {
                     Arrays.fill(buffer, '\0');
                     throw new IOException("The password is longer than " + MAX_LENGTH + " characters");
                 }
