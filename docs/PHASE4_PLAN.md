@@ -459,6 +459,25 @@ two path changes:
 
 ### P4.2 — Reports and history API
 
+**Status: done** (commits P4.2a–P4.2c). Notes on how it was built:
+- **Report numbers** are `integer` primary keys, not identity columns. As on the desktop and in
+  the core repository contract, a new report gets the highest number + 1, under a transaction
+  advisory lock per kind. Numbers therefore have no gaps and become visible in number order,
+  so keyset paging (`after`) never skips a report that commits late.
+- **Pre-filter:** the bounding box comes from the new core `model.BoundingBox`. `around()` is
+  open in longitude when a pole is inside the circle and wraps at the 180th meridian. The exact
+  filter is the core's `PurityReportService.monthlyAverages`.
+- **API details:**
+  - `metric` takes the core enum names, `Virus` or `Contaminant`.
+  - The history response is `{latitude, longitude, radiusKm, year, metric, zone, count,
+    months: [{month 1–12, average, reports}]}`, with `zone` defaulting to UTC.
+  - Lists answer `{items, nextAfter}`.
+  - Reports include `reporterId` next to the `reporter` name snapshot.
+- **Limit:** new reports are limited to 30 per minute per account, as §3.4 says.
+- **EXPLAIN on 50,000 rows:** both the bounding-box lists and the history pre-filter use the
+  `(latitude, longitude)` index; the planner prefers it to `(reported_at, latitude, longitude)`
+  for small boxes.
+
 **Work**
 - Flyway V2: report tables and indexes.
 - Create, list (bounding box plus keyset paging) and get endpoints.

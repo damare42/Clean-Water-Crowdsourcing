@@ -273,10 +273,11 @@ that it opens its database. `tools/make-icons.py` regenerates the app icons in
 ## Server
 
 `cwc-server` is the shared server of Phase 4 (see [docs/PHASE4_PLAN.md](docs/PHASE4_PLAN.md)):
-a JSON API on Spring Boot 4.2 with PostgreSQL 16. So far (milestone P4.1) it has accounts,
-registration, login, sessions and the security log; reports, the desktop app's "Server"
-mode and the web client follow in later milestones. **Nothing is deployed**: you can run it
-on your own computer, and hosting is decided later. The desktop app does not use it yet.
+a JSON API on Spring Boot 4.2 with PostgreSQL 16. So far (milestones P4.1 and P4.2) it has
+accounts, registration, login, sessions and the security log, water source and purity
+reports, and the purity history; the desktop app's "Server" mode, administration over the API
+and the web client follow in later milestones. **Nothing is deployed**: you can run it on your
+own computer, and hosting is decided later. The desktop app does not use it yet.
 
 ### Run it locally
 
@@ -336,8 +337,9 @@ Session lifetimes and request limits are Spring properties (pass them as `--name
 or as environment variables with the dots made underscores and the dashes dropped, such as
 `CWC_SESSIONS_WEBIDLE=45m`): `cwc.sessions.web-idle`
 (30m), `cwc.sessions.web-absolute` (12h), `cwc.sessions.desktop-idle` (14d),
-`cwc.sessions.desktop-absolute` (30d), `cwc.rate-limits.login-per-minute` (10) and
-`cwc.rate-limits.register-per-hour` (5).
+`cwc.sessions.desktop-absolute` (30d), `cwc.rate-limits.login-per-minute` (10),
+`cwc.rate-limits.register-per-hour` (5) and `cwc.rate-limits.reports-per-minute` (30, per
+account).
 
 ### API
 
@@ -354,6 +356,33 @@ All endpoints are under `/api/v1` and speak JSON; the full description is the ge
 | POST | `/auth/password` | Change the password (`currentPassword`, `newPassword`); signs out the account's other sessions |
 | GET | `/auth/csrf` | CSRF token for browser clients |
 | PATCH | `/me` | Change profile fields (missing fields keep their value) |
+| POST | `/source-reports` | File a water source report (`latitude`, `longitude`, `waterType`, `waterCondition`); 201 |
+| GET | `/source-reports` | List them: `?bbox=minLat,minLon,maxLat,maxLon&after=<number>&limit=<1-500>` |
+| GET | `/source-reports/{number}` | One report |
+| POST | `/purity-reports` | File a water purity report (`latitude`, `longitude`, `overallCondition`, `virusPpm`, `contaminantPpm`); 201 |
+| GET | `/purity-reports` | List them, like source reports |
+| GET | `/purity-reports/{number}` | One report |
+| GET | `/purity-history` | `?lat&lon&radiusKm&year&metric=Virus\|Contaminant&zone=<time zone id>`: monthly averages, `{count, months: [{month, average, reports}]}` |
+
+**Reports.** Who may do what is the desktop app's permission table (see
+[Roles and permissions](#roles-and-permissions)): every signed-in account may list and read
+source reports; Users, Workers and Managers may file them; Workers and Managers may file and
+read purity reports; only Managers may see the purity history. Other requests get 403 and are
+recorded in the security log. The server sets the reporter (the signed-in account) and the time
+(its own clock). Report numbers start at 1 for each kind and have no gaps. Each report keeps the
+reporter's username as it was when filed, and the reporter's account id (`reporterId`). Deleting
+an account keeps its reports.
+
+**Lists.** Lists are ordered by report number. They come in pages (`limit`, default 100, at
+most 500); pass the page's `nextAfter` as `after` to get the next one, and `nextAfter` is null on
+the last page. `bbox` limits a list to a rectangle; a `minLon` greater than `maxLon` means it
+crosses the 180th meridian (e.g. `-20,170,0,-170` around Fiji).
+
+**Purity history.** The history gives the same numbers as the desktop app's chart: reports
+within `radiusKm` (great-circle distance) of the location, filed in `year`, averaged per
+calendar month of `zone` (default UTC). The database first narrows the candidates to a
+bounding box around the circle, which is open in longitude when a pole is inside it and wraps
+at the 180th meridian.
 
 Health checks: `/actuator/health/liveness` and `/actuator/health/readiness`; readiness is
 `DOWN` (503) while the database does not answer.
@@ -388,7 +417,8 @@ while it is out of date):
   so the next request with them gets 401. Deleting an account keeps its id (for reports)
   and clears its personal fields and password hash; the username becomes free again.
 - Per client address: at most 10 login or password-change attempts per minute and 5
-  registrations per hour; more get 429 with `Retry-After`. IPv6 addresses count by their /64
+  registrations per hour, and per account 30 new reports per minute; more get 429 with
+  `Retry-After`. IPv6 addresses count by their /64
   network. The client address is the connection's address unless it is one of
   `CWC_TRUSTED_PROXIES`; `X-Forwarded-For` is never trusted otherwise, also on cloud
   platforms where Spring Boot would trust it by default (`server.forward-headers-strategy=none`).
@@ -412,7 +442,8 @@ while it is out of date):
 ### Server tests
 
 `./mvnw verify` runs the server's tests without a database: the acceptance scenarios
-(registration, login, lockout, rate limits, revocation, CSRF, headers, errors) run over
+(registration, login, lockout, rate limits, revocation, CSRF, headers, errors, the role ×
+endpoint matrix for reports, history parity with the core on random data) run over
 real HTTP against the whole server with in-memory storage. The integration tests run the
 same scenarios, the repository contract tests and schema checks against a real
 PostgreSQL 16:
