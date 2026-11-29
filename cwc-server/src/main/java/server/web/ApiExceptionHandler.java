@@ -1,0 +1,76 @@
+package server.web;
+
+import model.service.PermissionDeniedException;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+
+/**
+ * Turns exceptions into problem responses. Clients get a status and a message meant for
+ * them; unexpected errors give a generic message, and their details (stack traces,
+ * exception text) only go to the server log.
+ */
+@RestControllerAdvice
+public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+    @ExceptionHandler(ApiException.class)
+    ResponseEntity<ProblemDetail> api(ApiException e) {
+        HttpHeaders headers = new HttpHeaders();
+        if (e instanceof RateLimitedException limited) {
+            headers.set(HttpHeaders.RETRY_AFTER, Long.toString(limited.getRetryAfterSeconds()));
+        }
+        return response(e.getStatus(), e.getMessage(), headers);
+    }
+
+    @ExceptionHandler(PermissionDeniedException.class)
+    ResponseEntity<ProblemDetail> denied(PermissionDeniedException e) {
+        // The core has recorded the denial in the security log (with the client address).
+        return response(HttpStatus.FORBIDDEN, e.getMessage(), new HttpHeaders());
+    }
+
+    @ExceptionHandler(DataAccessResourceFailureException.class)
+    ResponseEntity<ProblemDetail> unavailable(DataAccessResourceFailureException e) {
+        LOGGER.error("The database is not available", e);
+        return response(HttpStatus.SERVICE_UNAVAILABLE, "The service is temporarily unavailable", new HttpHeaders());
+    }
+
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<ProblemDetail> unexpected(Exception e) {
+        LOGGER.error("Unexpected error", e);
+        return response(HttpStatus.INTERNAL_SERVER_ERROR, ErrorGuardFilter.MSG_UNEXPECTED, new HttpHeaders());
+    }
+
+    @Override
+    protected @Nullable ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException ex,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        for (Throwable t = ex; t != null; t = t.getCause()) {
+            if (t instanceof BodySizeLimitFilter.BodyTooLargeException) {
+                return new ResponseEntity<>(ProblemWriter.problem(HttpStatus.CONTENT_TOO_LARGE,
+                        BodySizeLimitFilter.tooLargeDetail()), HttpStatus.CONTENT_TOO_LARGE);
+            }
+        }
+        // Parser messages can quote the input: never send them back.
+        return new ResponseEntity<>(ProblemWriter.problem(HttpStatus.BAD_REQUEST,
+                "The request body is missing, is not valid JSON, or has unknown or wrongly typed fields"),
+                HttpStatus.BAD_REQUEST);
+    }
+
+    private static ResponseEntity<ProblemDetail> response(HttpStatus status, String detail, HttpHeaders headers) {
+        return ResponseEntity.status(status).headers(headers)
+                .contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)
+                .body(ProblemWriter.problem(status, detail));
+    }
+}

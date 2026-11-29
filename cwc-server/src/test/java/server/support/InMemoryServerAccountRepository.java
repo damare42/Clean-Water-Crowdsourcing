@@ -1,0 +1,123 @@
+package server.support;
+
+import model.Account;
+import model.AccountSummary;
+import model.AccountType;
+import model.Validation;
+import model.persistence.InMemoryAccountRepository;
+import server.persistence.ServerAccountRepository;
+import server.persistence.SessionRepository;
+import server.persistence.StoredAccount;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * The core's in-memory account repository plus stable ids and session revocation on ban
+ * and delete, for hermetic tests. Thread-safe.
+ */
+public final class InMemoryServerAccountRepository implements ServerAccountRepository {
+
+    private final SessionRepository sessions;
+    private InMemoryAccountRepository delegate = new InMemoryAccountRepository();
+    private final Map<String, UUID> ids = new HashMap<>();
+
+    public InMemoryServerAccountRepository(SessionRepository sessions) {
+        this.sessions = sessions;
+    }
+
+    public synchronized void clear() {
+        delegate = new InMemoryAccountRepository();
+        ids.clear();
+    }
+
+    @Override
+    public synchronized void add(Account account, String passwordHash) {
+        delegate.add(account, passwordHash);
+        ids.put(account.getIdKey(), UUID.randomUUID());
+    }
+
+    @Override
+    public synchronized Optional<Account> findById(String id) {
+        return delegate.findById(id);
+    }
+
+    @Override
+    public synchronized boolean existsById(String id) {
+        return delegate.existsById(id);
+    }
+
+    @Override
+    public synchronized Optional<String> findPasswordHash(String id) {
+        return delegate.findPasswordHash(id);
+    }
+
+    @Override
+    public synchronized boolean updateProfile(Account account) {
+        return delegate.updateProfile(account);
+    }
+
+    @Override
+    public synchronized boolean updatePasswordHash(String id, String passwordHash) {
+        return delegate.updatePasswordHash(id, passwordHash);
+    }
+
+    @Override
+    public synchronized boolean addFirstOfType(Account account, String passwordHash) {
+        if (delegate.existsByType(account.getType())) {
+            return false;
+        }
+        add(account, passwordHash);
+        return true;
+    }
+
+    @Override
+    public synchronized boolean existsByType(AccountType type) {
+        return delegate.existsByType(type);
+    }
+
+    @Override
+    public synchronized boolean isBanned(String id) {
+        return delegate.isBanned(id);
+    }
+
+    @Override
+    public synchronized boolean setBanned(String id, boolean banned) {
+        boolean changed = delegate.setBanned(id, banned);
+        if (changed && banned) {
+            sessions.deleteAllForAccount(ids.get(Validation.idKey(id)));
+        }
+        return changed;
+    }
+
+    @Override
+    public synchronized boolean delete(String id) {
+        UUID uuid = id == null ? null : ids.get(Validation.idKey(id));
+        boolean deleted = delegate.delete(id);
+        if (deleted) {
+            ids.remove(Validation.idKey(id));
+            sessions.deleteAllForAccount(uuid);
+        }
+        return deleted;
+    }
+
+    @Override
+    public synchronized List<AccountSummary> findAllSummaries() {
+        return delegate.findAllSummaries();
+    }
+
+    @Override
+    public synchronized Optional<UUID> findUuid(String id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(ids.get(Validation.idKey(id)));
+    }
+
+    @Override
+    public synchronized Optional<StoredAccount> findActive(UUID id) {
+        return ids.entrySet().stream().filter(e -> e.getValue().equals(id)).findFirst()
+                .flatMap(e -> delegate.findById(e.getKey())
+                        .map(a -> new StoredAccount(id, a, delegate.isBanned(e.getKey()))));
+    }
+}

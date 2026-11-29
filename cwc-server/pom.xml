@@ -26,6 +26,8 @@
         <!-- Surefire and failsafe as pinned by Spring Boot 4.2 (JUnit 6 support). -->
         <server.surefire.version>3.6.1</server.surefire.version>
         <main.class>server.ServerApplication</main.class>
+        <!-- Spring matches constructor parameters by name (e.g. loginRateLimiter). -->
+        <maven.compiler.parameters>true</maven.compiler.parameters>
     </properties>
 
     <dependencyManagement>
