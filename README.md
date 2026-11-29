@@ -244,7 +244,7 @@ JavaFX Maven plugin sets up for you.
 
 ### Releasing
 
-The version is set once, as `revision` in the root `pom.xml` (`1.0.0-SNAPSHOT` between
+The version is set once, as `revision` in the root `pom.xml` (`1.0.1-SNAPSHOT` between
 releases); a release build passes the release number with `-Drevision=X.Y.Z`. Changes are
 recorded in [CHANGELOG.md](CHANGELOG.md). To release version X.Y.Z:
 
