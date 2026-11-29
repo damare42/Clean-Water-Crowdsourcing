@@ -21,7 +21,12 @@ public final class ClientAddressResolver {
 
     private static final Pattern IPV4 = Pattern.compile(
             "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}");
-    private static final Pattern IPV6_CHARS = Pattern.compile("[0-9A-Fa-f:.]{2,45}");
+    /**
+     * IPv6 candidates: hex digits, colons and dots, starting with a hex digit or a colon.
+     * {@link InetAddress#getByName} only parses such strings as literals; anything else (e.g.
+     * ".:1") it would look up as a host name.
+     */
+    private static final Pattern IPV6_CHARS = Pattern.compile("[0-9A-Fa-f:][0-9A-Fa-f:.]{1,44}");
 
     private final List<IpAddressMatcher> trustedProxies;
 
@@ -99,7 +104,8 @@ public final class ClientAddressResolver {
             return null;
         }
         try {
-            // A literal (checked above): parsed without any name lookup.
+            // A literal (checked above): parsed without any name lookup. An invalid IPv6
+            // literal fails here without one too ("invalid IPv6 address").
             return InetAddress.getByName(s).getHostAddress();
         } catch (UnknownHostException e) {
             return null;

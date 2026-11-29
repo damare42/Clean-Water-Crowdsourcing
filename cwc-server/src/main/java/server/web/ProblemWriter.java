@@ -6,7 +6,6 @@ import org.springframework.http.ProblemDetail;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 
 /**
  * Writes RFC 9457 {@code application/problem+json} responses from servlet filters and
@@ -45,8 +44,8 @@ public final class ProblemWriter {
             return;
         }
         response.setStatus(status.value());
+        // JSON is always UTF-8 (RFC 8259), so no charset parameter, as on the MVC responses.
         response.setContentType(PROBLEM_JSON);
-        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.getOutputStream().write(json.writeValueAsBytes(problem(status, detail)));
         response.flushBuffer();
     }

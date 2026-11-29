@@ -57,6 +57,18 @@ class RateLimiterTest {
     }
 
     @Test
+    void ipv6AddressesShareTheLimitOfTheirSlash64() {
+        assertEquals("2001:db8:1:2::/64", RateLimiter.bucketKey("2001:db8:1:2:0:0:0:1"));
+        assertEquals("192.0.2.1", RateLimiter.bucketKey("192.0.2.1"));
+        assertEquals("unknown", RateLimiter.bucketKey(null));
+        for (int i = 0; i < 10; i++) {
+            limiter.acquire("2001:db8:1:2:0:0:0:" + Integer.toHexString(i + 1));
+        }
+        assertThrows(RateLimitedException.class, () -> limiter.acquire("2001:db8:1:2:ffff:0:0:99"));
+        assertDoesNotThrow(() -> limiter.acquire("2001:db8:1:3:0:0:0:1"), "another /64");
+    }
+
+    @Test
     void unknownClientsShareOneLimitAndInvalidLimitsAreRejected() {
         RateLimiter one = new RateLimiter("register", 1, Duration.ofHours(1), clock, events);
         one.acquire(null);

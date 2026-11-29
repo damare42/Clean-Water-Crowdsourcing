@@ -420,6 +420,21 @@ two path changes:
 - **HSTS** is sent on every response while secure cookies are on, because the server runs behind
   a TLS proxy.
 - **The release workflow** builds only `cwc-desktop` and `cwc-core`.
+- **Review follow-ups (P4.1e):**
+  - The 16 KB body limit is the first servlet filter. It reads at most 16 KB + 1 of any body,
+    form bodies are never parsed, and the form-content filter is off.
+  - `server.forward-headers-strategy=none`, so only `CWC_TRUSTED_PROXIES` decides about
+    `X-Forwarded-For`, also on detected cloud platforms.
+  - Impossible login usernames get the generic 401 without reaching the log, and the core
+    `AuthService` cleans the ids it logs.
+  - JSON: duplicate fields and number or boolean coercion to text are rejected.
+  - The CSRF token is accepted from the header only.
+  - Firewall rejections and 404s are problem responses with the security headers (the 404
+    without echoing the path).
+  - Readiness includes the database.
+  - Password and profile changes go by account id.
+  - A wrong current password counts towards the lockout.
+  - IPv6 rate limits apply per /64.
 
 **Work**
 - `cwc-server`: Spring Boot 4.2 parent BOM imported in the module via `dependencyManagement`; the root stays a plain parent.
@@ -507,6 +522,16 @@ two path changes:
 - `deploy/backup.sh` (`pg_dump` with rotation) and a restore guide.
 - README "Run your own server" with an environment-variable table.
 - CI: the image build and `docker compose config` validation. A push to a registry happens only if the owner later adds credentials.
+
+- **Database roles (required, from the P4.1 review).** Today the server runs as the role
+  that owns the schema, so the security log's append-only triggers only stop accidents:
+  that role could drop them. Split it in two:
+  - a migration role that owns the tables and runs Flyway (`spring.flyway.user`);
+  - a runtime role with only the privileges it needs: `INSERT` and `SELECT` on
+    `security_log` (no `UPDATE`, `DELETE` or `TRUNCATE`), and retention through a
+    `SECURITY DEFINER` function owned by the migration role.
+
+  Add a test that the runtime role cannot change or delete log rows.
 
 **Acceptance**
 1. The image builds in CI.

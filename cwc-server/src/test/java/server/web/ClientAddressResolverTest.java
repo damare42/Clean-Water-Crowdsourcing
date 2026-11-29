@@ -46,6 +46,11 @@ class ClientAddressResolverTest {
         assertNull(ClientAddressResolver.normalize("256.1.1.1"));
         assertNull(ClientAddressResolver.normalize("fe80::1%eth0"));
         assertNull(ClientAddressResolver.normalize(null));
+        // Would be looked up as host names by InetAddress: refused before that.
+        assertNull(ClientAddressResolver.normalize(".:1"));
+        assertNull(ClientAddressResolver.normalize("..::"));
+        assertNull(ClientAddressResolver.normalize("1:zz"));
+        assertNull(ClientAddressResolver.normalize("12345::"));
         assertThrows(IllegalArgumentException.class, () -> new ClientAddressResolver(List.of("proxy.local")));
     }
 }

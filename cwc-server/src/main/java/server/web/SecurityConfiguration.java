@@ -1,8 +1,11 @@
 package server.web;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -11,11 +14,9 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.firewall.RequestRejectedHandler;
 import org.springframework.security.web.header.HeaderWriterFilter;
-import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
-import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.security.web.session.DisableEncodeUrlFilter;
-import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import server.auth.SessionService;
 import server.config.CwcProperties;
@@ -42,9 +43,6 @@ public class SecurityConfiguration {
 
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
 
-    /** Permissions-Policy for every response. */
-    static final String PERMISSIONS_POLICY = "geolocation=(self), camera=(), microphone=()";
-
     @Bean
     ProblemWriter problemWriter(JsonMapper json) {
         return new ProblemWriter(json);
@@ -53,7 +51,7 @@ public class SecurityConfiguration {
     @Bean
     SecurityFilterChain apiSecurity(HttpSecurity http, SessionService sessions, CwcProperties properties,
                                     ClientAddressResolver addresses, CookieCsrfTokenRepository csrfTokens,
-                                    ProblemWriter problems) throws Exception {
+                                    ProblemWriter problems, SecurityHeaders headers) throws Exception {
         RequestMatcher csrfRequired = request -> !SAFE_METHODS.contains(request.getMethod())
                 && RequestClient.of(request) == ClientType.WEB;
         return http
@@ -62,20 +60,12 @@ public class SecurityConfiguration {
                 .formLogin(f -> f.disable())
                 .logout(l -> l.disable())
                 .requestCache(c -> c.disable())
-                .csrf(c -> c.csrfTokenRepository(csrfTokens).requireCsrfProtectionMatcher(csrfRequired))
-                .headers(h -> h
-                        .contentSecurityPolicy(csp -> csp.policyDirectives(contentSecurityPolicy(properties)))
-                        .referrerPolicy(r -> r.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.SAME_ORIGIN))
-                        .frameOptions(f -> f.deny())
-                        .httpStrictTransportSecurity(hsts -> {
-                            hsts.includeSubDomains(true).maxAgeInSeconds(31_536_000);
-                            if (properties.getWeb().isSecureCookies()) {
-                                // Production runs behind a TLS proxy, so the request itself may look
-                                // like plain http; browsers ignore HSTS on real http anyway.
-                                hsts.requestMatcher(AnyRequestMatcher.INSTANCE);
-                            }
-                        })
-                        .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy", PERMISSIONS_POLICY)))
+                .csrf(c -> c.csrfTokenRepository(csrfTokens).requireCsrfProtectionMatcher(csrfRequired)
+                        .csrfTokenRequestHandler(new HeaderOnlyCsrfTokenRequestHandler()))
+                .headers(h -> {
+                    h.defaultsDisabled();
+                    headers.writers().forEach(h::addHeaderWriter);
+                })
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/register").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
@@ -92,20 +82,38 @@ public class SecurityConfiguration {
                                         : "You are not allowed to do this")))
                 .addFilterBefore(new ClientAddressFilter(addresses), DisableEncodeUrlFilter.class)
                 .addFilterAfter(new ErrorGuardFilter(problems), HeaderWriterFilter.class)
-                .addFilterAfter(new BodySizeLimitFilter(problems), ErrorGuardFilter.class)
                 .addFilterBefore(new SessionAuthenticationFilter(sessions, properties.getWeb().sessionCookieName()),
                         AnonymousAuthenticationFilter.class)
                 .build();
     }
 
+    @Bean
+    SecurityHeaders securityHeaders(CwcProperties properties) {
+        return new SecurityHeaders(properties);
+    }
+
     /**
-     * @return the Content-Security-Policy: same-origin only, plus the configured map tile host
+     * The body size limit runs first, before Spring Security and before anything that could
+     * read a request body.
      */
-    static String contentSecurityPolicy(CwcProperties properties) {
-        String tileHost = properties.getWeb().getTileHost();
-        String images = tileHost.isEmpty() ? "'self' data:" : "'self' data: https://" + tileHost;
-        return "default-src 'self'; script-src 'self'; style-src 'self'; img-src " + images
-                + "; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self';"
-                + " object-src 'none'";
+    @Bean
+    FilterRegistrationBean<BodySizeLimitFilter> bodySizeLimitFilter(ProblemWriter problems, SecurityHeaders headers) {
+        FilterRegistrationBean<BodySizeLimitFilter> registration =
+                new FilterRegistrationBean<>(new BodySizeLimitFilter(problems, headers));
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        registration.setDispatcherTypes(DispatcherType.REQUEST);
+        return registration;
+    }
+
+    /**
+     * Requests the firewall rejects (e.g. "//", ";" or "/./" in the path) get a problem
+     * response with the usual security headers.
+     */
+    @Bean
+    RequestRejectedHandler requestRejectedHandler(ProblemWriter problems, SecurityHeaders headers) {
+        return (request, response, ex) -> {
+            headers.write(request, response);
+            problems.write(response, HttpStatus.BAD_REQUEST, "The request URL is not allowed");
+        };
     }
 }

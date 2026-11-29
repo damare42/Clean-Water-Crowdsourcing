@@ -15,11 +15,33 @@ final class InputRules {
     }
 
     /**
+     * @return true if the value is null, or at most {@value #MAX_TEXT} characters without
+     *         control characters
+     */
+    static boolean isPlainText(String value) {
+        if (value == null) {
+            return true;
+        }
+        if (value.length() > MAX_TEXT) {
+            return false;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * @param field the field name, for the message
      * @param value the value, or null
      * @throws ApiException (400) if the value is too long or contains control characters
      */
     static void text(String field, String value) {
+        if (isPlainText(value)) {
+            return;
+        }
         if (value == null) {
             return;
         }

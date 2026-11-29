@@ -115,6 +115,29 @@ public final class InMemoryServerAccountRepository implements ServerAccountRepos
     }
 
     @Override
+    public synchronized Optional<String> findPasswordHash(UUID id) {
+        return keyOf(id).flatMap(delegate::findPasswordHash);
+    }
+
+    @Override
+    public synchronized boolean updatePasswordHash(UUID id, String passwordHash) {
+        return keyOf(id).map(key -> delegate.updatePasswordHash(key, passwordHash)).orElse(false);
+    }
+
+    @Override
+    public synchronized boolean updateProfile(UUID id, Account profile) {
+        return keyOf(id).flatMap(delegate::findById)
+                .map(stored -> delegate.updateProfile(Account.create(stored.getType(), stored.getId(),
+                        profile.getFname(), profile.getLname(), profile.getEmail(), profile.getPhone(),
+                        profile.getAddress())))
+                .orElse(false);
+    }
+
+    private Optional<String> keyOf(UUID id) {
+        return ids.entrySet().stream().filter(e -> e.getValue().equals(id)).map(Map.Entry::getKey).findFirst();
+    }
+
+    @Override
     public synchronized Optional<StoredAccount> findActive(UUID id) {
         return ids.entrySet().stream().filter(e -> e.getValue().equals(id)).findFirst()
                 .flatMap(e -> delegate.findById(e.getKey())

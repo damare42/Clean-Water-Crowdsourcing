@@ -221,6 +221,37 @@ public final class JdbcAccountRepository implements ServerAccountRepository {
                 .optional();
     }
 
+    @Override
+    public Optional<String> findPasswordHash(UUID id) {
+        return jdbc.sql("select password_hash from accounts where id = :id and deleted_at is null")
+                .param("id", id)
+                .query(String.class).optional();
+    }
+
+    @Override
+    public boolean updatePasswordHash(UUID id, String passwordHash) {
+        Objects.requireNonNull(passwordHash, "passwordHash");
+        return jdbc.sql("update accounts set password_hash = :hash where id = :id and deleted_at is null")
+                .param("hash", passwordHash)
+                .param("id", id)
+                .update() == 1;
+    }
+
+    @Override
+    public boolean updateProfile(UUID id, Account profile) {
+        return jdbc.sql("""
+                        update accounts set first_name = :first, last_name = :last, email = :email,
+                                            phone = :phone, address = :address
+                        where id = :id and deleted_at is null""")
+                .param("first", nullToEmpty(profile.getFname()))
+                .param("last", nullToEmpty(profile.getLname()))
+                .param("email", nullToEmpty(profile.getEmail()))
+                .param("phone", nullToEmpty(profile.getPhone()))
+                .param("address", nullToEmpty(profile.getAddress()))
+                .param("id", id)
+                .update() == 1;
+    }
+
     private Optional<StoredAccount> findStored(String id) {
         if (id == null) {
             return Optional.empty();

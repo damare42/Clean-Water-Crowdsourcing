@@ -20,7 +20,9 @@ import java.lang.annotation.Target;
         "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
         "cwc.password-iterations=1000",
         "cwc.trusted-proxies=127.0.0.1,::1",
-        "springdoc.api-docs.enabled=true"})
+        "springdoc.api-docs.enabled=true",
+        // No database, so no "db" health contributor.
+        "management.endpoint.health.group.readiness.include=readinessState"})
 @Import(InMemoryStorageConfiguration.class)
 public @interface HermeticServerTest {
 }

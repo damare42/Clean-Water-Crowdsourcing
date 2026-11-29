@@ -1,6 +1,7 @@
 package server.config;
 
 import model.security.PasswordHasher;
+import model.service.AuthService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
@@ -33,10 +34,11 @@ public class AuthConfiguration {
     }
 
     @Bean
-    PasswordChangeService passwordChangeService(ServerAccountRepository accounts, SessionRepository sessions,
-                                                ServerEventLog events, PasswordHasher hasher,
-                                                PlatformTransactionManager txManager) {
-        return new PasswordChangeService(accounts, sessions, events, hasher, txManager);
+    PasswordChangeService passwordChangeService(AuthService auth, ServerAccountRepository accounts,
+                                                SessionRepository sessions, ServerEventLog events,
+                                                PasswordHasher hasher, PlatformTransactionManager txManager,
+                                                Clock clock) {
+        return new PasswordChangeService(auth, accounts, sessions, events, hasher, txManager, clock);
     }
 
     @Bean

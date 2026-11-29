@@ -66,7 +66,7 @@ public final class RateLimiter {
      * @throws RateLimitedException if the key is over the limit
      */
     public void acquire(String key) {
-        String k = key == null ? "unknown" : key;
+        String k = bucketKey(key);
         Entry entry = entries.get(k, unused -> new Entry(newBucket(), new AtomicBoolean()));
         ConsumptionProbe probe = entry.bucket().tryConsumeAndReturnRemaining(1);
         if (probe.isConsumed()) {
@@ -84,6 +84,26 @@ public final class RateLimiter {
             }
         }
         throw new RateLimitedException(seconds);
+    }
+
+    /**
+     * @param ip a normalized client address, or null
+     * @return the limit's key: IPv4 addresses as they are, IPv6 addresses by their /64
+     *         prefix (one subscriber usually gets a whole /64, so single addresses would be
+     *         free to rotate)
+     */
+    static String bucketKey(String ip) {
+        if (ip == null) {
+            return "unknown";
+        }
+        if (ip.indexOf(':') < 0) {
+            return ip;
+        }
+        String[] groups = ip.split(":", -1);
+        if (groups.length != 8) {
+            return ip;
+        }
+        return String.join(":", groups[0], groups[1], groups[2], groups[3]) + "::/64";
     }
 
     private Bucket newBucket() {

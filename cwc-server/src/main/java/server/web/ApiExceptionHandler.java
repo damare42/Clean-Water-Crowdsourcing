@@ -14,7 +14,9 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Turns exceptions into problem responses. Clients get a status and a message meant for
@@ -25,6 +27,9 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+    /** The detail of every 404. */
+    public static final String MSG_NOT_FOUND = "There is nothing at this address";
 
     @ExceptionHandler(ApiException.class)
     ResponseEntity<ProblemDetail> api(ApiException e) {
@@ -56,16 +61,27 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @Override
     protected @Nullable ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException ex,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        for (Throwable t = ex; t != null; t = t.getCause()) {
-            if (t instanceof BodySizeLimitFilter.BodyTooLargeException) {
-                return new ResponseEntity<>(ProblemWriter.problem(HttpStatus.CONTENT_TOO_LARGE,
-                        BodySizeLimitFilter.tooLargeDetail()), HttpStatus.CONTENT_TOO_LARGE);
-            }
-        }
         // Parser messages can quote the input: never send them back.
         return new ResponseEntity<>(ProblemWriter.problem(HttpStatus.BAD_REQUEST,
                 "The request body is missing, is not valid JSON, or has unknown or wrongly typed fields"),
                 HttpStatus.BAD_REQUEST);
+    }
+
+    @Override
+    protected @Nullable ResponseEntity<Object> handleNoResourceFoundException(NoResourceFoundException ex,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        return notFound();
+    }
+
+    @Override
+    protected @Nullable ResponseEntity<Object> handleNoHandlerFoundException(NoHandlerFoundException ex,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        return notFound();
+    }
+
+    /** The same answer for every unknown path, without echoing it. */
+    private static ResponseEntity<Object> notFound() {
+        return new ResponseEntity<>(ProblemWriter.problem(HttpStatus.NOT_FOUND, MSG_NOT_FOUND), HttpStatus.NOT_FOUND);
     }
 
     private static ResponseEntity<ProblemDetail> response(HttpStatus status, String detail, HttpHeaders headers) {

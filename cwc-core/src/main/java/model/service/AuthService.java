@@ -8,6 +8,7 @@ import model.persistence.DataAccessException;
 import model.persistence.DuplicateKeyException;
 import model.security.LockoutPolicy;
 import model.security.PasswordHasher;
+import model.security.SecurityEvent;
 import model.security.SecurityEventType;
 
 import java.time.Instant;
@@ -106,7 +107,7 @@ public final class AuthService {
         }
         log.recordAfterChange(SecurityEventType.REGISTRATION, account.getId(), account.getId(), type.name());
         LOGGER.log(Level.INFO, "Registered account {0} ({1})",
-                new Object[]{account.getId(), account.getType()});
+                new Object[]{forLog(account.getId()), account.getType()});
         return account;
     }
 
@@ -152,7 +153,7 @@ public final class AuthService {
         }
         log.recordAfterChange(SecurityEventType.ADMIN_CREATED, "", admin.getId(),
                 "first administrator (start-up)");
-        LOGGER.log(Level.INFO, "Created the first administrator account {0}", admin.getId());
+        LOGGER.log(Level.INFO, "Created the first administrator account {0}", forLog(admin.getId()));
         return admin;
     }
 
@@ -182,7 +183,7 @@ public final class AuthService {
         Optional<Instant> lockedUntil = lockedUntil(key, log.now());
         if (lockedUntil.isPresent()) {
             log.record(SecurityEventType.LOGIN_FAILURE, "", key, "id is locked");
-            LOGGER.log(Level.INFO, "Refused login for locked id {0}", key);
+            LOGGER.log(Level.INFO, "Refused login for locked id {0}", forLog(key));
             return LoginResult.locked(lockedUntil.get());
         }
         Optional<String> storedHash = Validation.isValidId(id)
@@ -197,7 +198,7 @@ public final class AuthService {
         }
         if (accounts.isBanned(id)) {
             log.record(SecurityEventType.LOGIN_FAILURE, "", key, "account is banned");
-            LOGGER.log(Level.INFO, "Refused login for banned account {0}", key);
+            LOGGER.log(Level.INFO, "Refused login for banned account {0}", forLog(key));
             return LoginResult.banned();
         }
         if (hasher.needsRehash(storedHash.get())) {
@@ -209,7 +210,7 @@ public final class AuthService {
             return failed(key, "unknown id");
         }
         log.record(SecurityEventType.LOGIN_SUCCESS, account.get().getId(), key, "");
-        LOGGER.log(Level.INFO, "Logged in {0}", account.get().getId());
+        LOGGER.log(Level.INFO, "Logged in {0}", forLog(account.get().getId()));
         return LoginResult.success(account.get());
     }
 
@@ -220,6 +221,16 @@ public final class AuthService {
      */
     public Optional<Account> login(String id, char[] password) {
         return authenticate(id, password).getAccount();
+    }
+
+    /**
+     * @param text an id as typed (it may contain control characters, e.g. a line break)
+     * @return the text for the application log, cleaned like security log text (control
+     *         characters replaced, at most {@value SecurityEvent#MAX_TEXT_LENGTH} characters),
+     *         so an id cannot forge or garble log lines
+     */
+    static String forLog(String text) {
+        return SecurityEvent.clean(text);
     }
 
     /**
@@ -246,7 +257,7 @@ public final class AuthService {
      */
     private LoginResult failed(String key, String reason) {
         log.record(SecurityEventType.LOGIN_FAILURE, "", key, reason);
-        LOGGER.log(Level.INFO, "Failed login for {0}: {1}", new Object[]{key, reason});
+        LOGGER.log(Level.INFO, "Failed login for {0}: {1}", new Object[]{forLog(key), reason});
         Instant now = log.now();
         Instant since = now.minus(lockout.window());
         Optional<Instant> lastSuccess = log.latest(SecurityEventType.LOGIN_SUCCESS, key);
@@ -267,7 +278,7 @@ public final class AuthService {
         }
         log.record(SecurityEventType.LOGIN_LOCKED, "", key, failures + " failed log-ins; locked for "
                 + lockout.lockDuration().toMinutes() + " minutes");
-        LOGGER.log(Level.WARNING, "Locked id {0} after {1} failed log-ins", new Object[]{key, failures});
+        LOGGER.log(Level.WARNING, "Locked id {0} after {1} failed log-ins", new Object[]{forLog(key), failures});
         return LoginResult.locked(now.plus(lockout.lockDuration()));
     }
 
@@ -292,11 +303,11 @@ public final class AuthService {
     private void upgradeHash(String id, char[] password) {
         try {
             accounts.updatePasswordHash(id, hasher.hash(password));
-            LOGGER.log(Level.INFO, "Upgraded password hash for {0}", Validation.normalizeId(id));
+            LOGGER.log(Level.INFO, "Upgraded password hash for {0}", forLog(Validation.normalizeId(id)));
         } catch (DataAccessException e) {
             // The password was correct; a failed upgrade must not block the login.
             LOGGER.log(Level.WARNING, "Could not upgrade the password hash for "
-                    + Validation.normalizeId(id), e);
+                    + forLog(Validation.normalizeId(id)), e);
         }
     }
 }

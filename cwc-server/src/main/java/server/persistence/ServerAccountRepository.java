@@ -31,4 +31,26 @@ public interface ServerAccountRepository extends AccountRepository {
      * @return the account, if it exists and is not deleted (banned accounts are returned)
      */
     Optional<StoredAccount> findActive(UUID id);
+
+    /**
+     * @param id a stable account id
+     * @return the password hash of the (not deleted) account
+     */
+    Optional<String> findPasswordHash(UUID id);
+
+    /**
+     * Replaces the password hash of exactly this account: never of a newer account that
+     * has since taken over its username.
+     *
+     * @return true if the (not deleted) account was updated
+     */
+    boolean updatePasswordHash(UUID id, String passwordHash);
+
+    /**
+     * Overwrites the profile fields of exactly this account with those of {@code profile}
+     * (its username and type are ignored).
+     *
+     * @return true if the (not deleted) account was updated
+     */
+    boolean updateProfile(UUID id, model.Account profile);
 }

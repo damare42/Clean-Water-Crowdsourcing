@@ -410,6 +410,17 @@ abstract class AuthApiScenarios {
         }
         assertEquals(429, responses.get(responses.size() - 1).status());
         responses.add(desk.post("/api/v1/auth/logout", null));                             // 204
+        // Rejected by the request firewall before the security filters run: still the headers.
+        for (String path : List.of("/api/v1/auth//me", "/api/v1/auth/me;x=1", "/api/v1/./auth/me")) {
+            Response rejected = desktop().get(path);
+            assertEquals(400, rejected.status(), path + " " + rejected);
+            assertEquals("application/problem+json", rejected.header("Content-Type").orElse(""), path);
+            responses.add(rejected);
+        }
+        // Refused by the body size limit, the very first filter: still the headers.
+        responses.add(desktop().sendChunked("POST", "/api/v1/auth/login", () -> new ByteArrayInputStream(
+                ("u=" + "a".repeat(40_000)).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                "Content-Type", "application/x-www-form-urlencoded"));                        // 413
 
         for (Response r : responses) {
             String where = r.status() + " " + r.body();
@@ -444,6 +455,11 @@ abstract class AuthApiScenarios {
         assertEquals("The CSRF token is missing or not valid", missing.detail());
         Response forged = web.patch("/api/v1/me", profile, "X-CSRF-TOKEN", "forged");
         assertEquals(403, forged.status());
+        String token = web.fetchCsrf();
+        web.forgetCsrf();
+        Response inQuery = web.patch("/api/v1/me?_csrf=" + java.net.URLEncoder.encode(token,
+                java.nio.charset.StandardCharsets.UTF_8), profile);
+        assertEquals(403, inQuery.status(), "the CSRF token is only accepted from the header");
         web.fetchCsrf();
         Response ok = web.patch("/api/v1/me", profile);
         assertEquals(200, ok.status(), ok::toString);
@@ -468,6 +484,9 @@ abstract class AuthApiScenarios {
                 desk.post("/api/v1/auth/register", "{\"username\":\"bob\",\"accountType\":0}"),
                 desk.post("/api/v1/auth/register", "{\"username\":[1,2]}"),
                 desk.post("/api/v1/auth/login", "{\"username\":\"a\"} trailing"),
+                desk.patch("/api/v1/me", "{\"phone\":5}"),
+                desk.patch("/api/v1/me", "{\"phone\":true}"),
+                desk.patch("/api/v1/me", "{\"phone\":\"1\",\"phone\":\"2\"}"),
                 desk.get("/api/v1/nothing"),
                 desk.send("PUT", "/api/v1/auth/login", "{}"));
         for (Response r : errors) {
@@ -476,7 +495,10 @@ abstract class AuthApiScenarios {
             assertEquals(r.status(), r.json().path("status").asInt(), r::toString);
             assertNoInternals(r);
         }
-        assertEquals(List.of(400, 400, 400, 400, 400, 400, 404, 405), errors.stream().map(Response::status).toList());
+        assertEquals(List.of(400, 400, 400, 400, 400, 400, 400, 400, 400, 404, 405),
+                errors.stream().map(Response::status).toList());
+        assertEquals(server.web.ApiExceptionHandler.MSG_NOT_FOUND, errors.get(9).detail(), "the path is not echoed");
+        assertEquals("", desk.get("/api/v1/auth/me").json().path("phone").asString(), "nothing was changed");
 
         if (failStorage(true)) {
             try {
@@ -567,6 +589,56 @@ abstract class AuthApiScenarios {
         assertEquals("{\"status\":\"UP\"}", live.body());
         assertEquals(200, desktop().get("/actuator/health/readiness").status());
         assertEquals(401, desktop().get("/actuator/env").status(), "nothing else of actuator");
+    }
+
+    @Test
+    void formAndChunkedBodiesOverTheLimitAreRefusedBeforeAnythingReadsThem() {
+        ApiClient desk = desktop();
+        registerDesktop(desk, "alice");
+        String form = "phone=" + "1".repeat(40_000);
+        for (String method : List.of("PATCH", "DELETE", "POST", "PUT")) {
+            for (String path : List.of("/api/v1/me", "/api/v1/auth/login")) {
+                Response r = desk.sendChunked(method, path, () -> new ByteArrayInputStream(
+                        form.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                        "Content-Type", "application/x-www-form-urlencoded");
+                assertEquals(413, r.status(), method + " " + path + " " + r);
+                assertEquals("application/problem+json", r.header("Content-Type").orElse(""));
+            }
+        }
+        Response browserLogin = browser().sendChunked("POST", "/api/v1/auth/login", () -> new ByteArrayInputStream(
+                form.getBytes(java.nio.charset.StandardCharsets.UTF_8)), "Content-Type",
+                "application/x-www-form-urlencoded");
+        assertEquals(413, browserLogin.status(), "not a 500 from parsing the form for a CSRF parameter");
+        assertEquals("", desk.get("/api/v1/auth/me").json().path("phone").asString());
+    }
+
+    @Test
+    void usernamesThatCannotExistGetTheGenericAnswerAndStayOutOfTheLog(CapturedOutput output) {
+        registerDesktop(desktop(), "alice");
+        Response injected = login(desktop(), "alice\n2026-03-01T10:00:00Z  INFO FORGED Logged in admin", "Wrong999");
+        assertEquals(401, injected.status());
+        assertEquals(LoginResult.MSG_INVALID, injected.detail());
+        Response tooLong = login(desktop(), "a".repeat(201), "Wrong999");
+        assertEquals(LoginResult.MSG_INVALID, tooLong.detail());
+        assertFalse(output.getAll().contains("FORGED"), "the username reached the log");
+        assertEquals(200, login(desktop(), "alice", PASSWORD).status(), "no lockout for alice either");
+    }
+
+    @Test
+    void wrongCurrentPasswordsCountTowardsTheLockout() {
+        ApiClient alice = desktop();
+        registerDesktop(alice, "alice");
+        for (int i = 1; i <= 4; i++) {
+            assertEquals("The current password is not correct", alice.post("/api/v1/auth/password",
+                    json("currentPassword", "Guess" + i + "xx", "newPassword", "Better456")).detail());
+        }
+        Response fifth = alice.post("/api/v1/auth/password", json("currentPassword", "Guess5xx", "newPassword",
+                "Better456"));
+        assertEquals(400, fifth.status());
+        assertEquals("Too many failed log-ins. Please try again in 15 minutes.", fifth.detail());
+        assertEquals("Too many failed log-ins. Please try again in 15 minutes.",
+                login(desktop(), "alice", PASSWORD).detail(), "the account is locked for logins too");
+        assertEquals(200, alice.get("/api/v1/auth/me").status(), "the session itself stays");
     }
 
     // 9 (second half). Logs never contain passwords or tokens

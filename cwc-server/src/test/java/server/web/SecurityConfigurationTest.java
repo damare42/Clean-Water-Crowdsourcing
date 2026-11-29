@@ -13,9 +13,9 @@ class SecurityConfigurationTest {
         CwcProperties properties = new CwcProperties();
         assertEquals("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
                 + "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
-                SecurityConfiguration.contentSecurityPolicy(properties));
+                SecurityHeaders.contentSecurityPolicy(properties));
         properties.getWeb().setTileHost("tiles.example.org");
-        assertEquals(true, SecurityConfiguration.contentSecurityPolicy(properties)
+        assertEquals(true, SecurityHeaders.contentSecurityPolicy(properties)
                 .contains("img-src 'self' data: https://tiles.example.org;"));
         assertThrows(IllegalArgumentException.class,
                 () -> properties.getWeb().setTileHost("x; script-src *"), "no policy injection");

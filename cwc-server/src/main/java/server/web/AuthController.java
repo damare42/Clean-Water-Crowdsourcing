@@ -123,6 +123,11 @@ public class AuthController {
     SessionResponse login(@RequestBody LoginRequest form, HttpServletRequest request, HttpServletResponse response) {
         try {
             loginLimiter.acquire(ClientAddressFilter.clientIp(request));
+            if (!InputRules.isPlainText(form.username())) {
+                // No account can have such a username (registration refuses it), and it must
+                // not reach the logs: the same answer as for any unknown username.
+                throw new ApiException(HttpStatus.UNAUTHORIZED, LoginResult.MSG_INVALID);
+            }
             LoginResult result = auth.authenticate(form.username(), form.password());
             Optional<StoredAccount> stored = result.getAccount().flatMap(a -> stored(a.getId()));
             if (stored.isEmpty()) {

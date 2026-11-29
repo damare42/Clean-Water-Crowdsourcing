@@ -355,7 +355,8 @@ All endpoints are under `/api/v1` and speak JSON; the full description is the ge
 | GET | `/auth/csrf` | CSRF token for browser clients |
 | PATCH | `/me` | Change profile fields (missing fields keep their value) |
 
-Health checks: `/actuator/health/liveness` and `/actuator/health/readiness`.
+Health checks: `/actuator/health/liveness` and `/actuator/health/readiness`; readiness is
+`DOWN` (503) while the database does not answer.
 
 **Clients.** The desktop app sends `X-CWC-Client: desktop` when registering or logging in,
 gets `{"token": ...}` in the response, and then sends `Authorization: Bearer <token>`; it
@@ -375,7 +376,11 @@ while it is out of date):
 
 - The same rules as the desktop app, from `cwc-core`: input validation, PBKDF2 password
   hashes in the same format, the generic "Invalid log in" message, and the lockout (5 failed
-  logins for an id within 15 minutes lock it for 15 minutes).
+  logins for an id within 15 minutes lock it for 15 minutes). A wrong current password on
+  `/auth/password` counts as a failed login too. Usernames that no account can have (over 200
+  characters, or with control characters such as line breaks) get the same generic answer
+  without being looked up or logged, and ids written to the application log are cleaned, so
+  a username cannot forge log lines.
 - Sessions are opaque 256-bit random tokens. The database only stores their SHA-256 hash.
   Browser sessions end after 30 minutes unused or 12 hours at most, desktop sessions after
   14 days unused or 30 days at most. The account is read again on every request.
@@ -383,14 +388,26 @@ while it is out of date):
   so the next request with them gets 401. Deleting an account keeps its id (for reports)
   and clears its personal fields and password hash; the username becomes free again.
 - Per client address: at most 10 login or password-change attempts per minute and 5
-  registrations per hour; more get 429 with `Retry-After`.
+  registrations per hour; more get 429 with `Retry-After`. IPv6 addresses count by their /64
+  network. The client address is the connection's address unless it is one of
+  `CWC_TRUSTED_PROXIES`; `X-Forwarded-For` is never trusted otherwise, also on cloud
+  platforms where Spring Boot would trust it by default (`server.forward-headers-strategy=none`).
 - Every response carries a strict Content-Security-Policy, HSTS, `X-Content-Type-Options:
-  nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY` and a Permissions-Policy.
-  Request bodies are limited to 16 KB, unknown JSON fields are rejected, and enum values must
-  match exactly (`"Worker"`, not `"worker"`).
-- The security log (`security_log`) is append-only: database triggers refuse every update
-  and delete (only a future retention job may delete old rows). It records the client
-  address of each event. Logs never contain passwords, tokens or request bodies.
+  nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY` and a Permissions-Policy,
+  including errors and requests refused by the URL firewall or the body limit.
+- Request bodies are limited to 16 KB by the very first filter, which reads at most that much
+  of any body (also chunked ones); form bodies are never parsed. JSON is strict: unknown or
+  duplicate fields, numbers or booleans where text is expected, and enum values in another
+  case (`"worker"` instead of `"Worker"`) are all rejected. The CSRF token is only accepted in
+  the `X-CSRF-TOKEN` header, never as a URL or form parameter.
+- The security log (`security_log`) records the client address of each event. Database
+  triggers refuse every update and delete (only a future retention job may delete old rows).
+  This protects against accidental changes and application bugs, **not** against someone
+  holding the database role that owns the tables, which can drop or disable the triggers.
+  Today the server uses one role for everything; separating them (a migration owner, and a
+  runtime role that may only insert into and read `security_log`, with retention through a
+  `SECURITY DEFINER` function) is required work for the deployment milestone (P4.6).
+- Logs never contain passwords, tokens or request bodies.
 
 ### Server tests
 
