@@ -6,7 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0] - YYYY-MM-DD
+## [1.0.0] - 2026-11-29
 
 First packaged release of the desktop app. Reports are stored on this computer only
 ("This computer only" mode); sharing through a server is planned (Phase 4).
