@@ -37,10 +37,14 @@ Rejected alternatives are summarised in Appendix A.
 
 ## 2. Versions and environment notes
 
-- **Spring Boot 4.2.0** (baseline Java 17). Its BOM pins Flyway 12.11, pgJDBC 42.7.14,
-  Jackson 3.1.8 and Testcontainers 2.0.5. Further libraries: bucket4j_jdk17-core 8.22.0,
-  springdoc-openapi 3.2.0, Caffeine 3.3.1. These versions were noted while planning;
-  confirm them against the Spring Boot BOM when P4.1 starts.
+- **Spring Boot 4.2.0** (baseline Java 17). Its BOM pins Flyway 12.11.0, pgJDBC 42.7.14,
+  Jackson 3.1.8, Testcontainers 2.0.5, Caffeine 3.3.1 and JUnit 6.1.3. Further libraries:
+  bucket4j_jdk17-core 8.22.0 and springdoc-openapi 3.2.1.
+  - **Confirmed at P4.1** against the 4.2.0 BOM. One change from planning: springdoc-openapi
+    **3.2.1** instead of 3.2.0, because 3.2.1 is the release built against Spring Boot 4.2.0
+    (3.2.0 targets 4.1).
+  - `cwc-server` uses JUnit 6.1.3 and surefire/failsafe 3.6.1, as pinned by Spring Boot;
+    `cwc-core` and `cwc-desktop` keep the root pom's JUnit 5 and surefire versions.
 - **PostgreSQL 16.** The extensions `cube`, `earthdistance` and `pgcrypto` are enough;
   **PostGIS is not required.**
 - **Docker is optional for development.** Integration tests take a database URL
@@ -400,6 +404,22 @@ two path changes:
 8. The only Java source edit is `Account.java` (P4.0.2): `git diff -M --stat` shows no other `.java` content change.
 
 ### P4.1 — Server skeleton and authentication
+
+**Status: done** (commits P4.1a–P4.1d). Notes on how it was built:
+- **Lockout** reuses the core `AuthService` unchanged, so it is worked out from the security log
+  as on the desktop. `login_failures` holds the failed logins of the last day (written in the
+  same transaction as the log entry, pruned daily) and answers the failure counts.
+- **Ban and delete** revoke the account's sessions in the same SQL statement
+  (`ServerAccountRepository`); the admin endpoints that call them come with P4.4.
+- **Extra event type** `PASSWORD_CHANGED`, next to `SESSION_REVOKED`, `RATE_LIMITED` and
+  `IMPORTED`. These server-only types are not added to the core's `SecurityEventType`, so the
+  desktop's SQLite schema is unchanged.
+- **Other additions:** `PATCH /me` (profile) is already in P4.1. The `imports` table comes with
+  P4.5.
+- **CSRF:** login and registration from a browser need the CSRF token as well.
+- **HSTS** is sent on every response while secure cookies are on, because the server runs behind
+  a TLS proxy.
+- **The release workflow** builds only `cwc-desktop` and `cwc-core`.
 
 **Work**
 - `cwc-server`: Spring Boot 4.2 parent BOM imported in the module via `dependencyManagement`; the root stays a plain parent.

@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Server, first part (P4.1; not released or deployed yet): new module `cwc-server` (Spring
+  Boot 4.2, PostgreSQL 16, Flyway). Accounts, registration, login with the desktop app's
+  lockout and messages, logout, password change, profile update, server-side sessions
+  (cookie with CSRF token for browsers, Bearer token for the desktop app), per-address request
+  limits, a `create-admin` command, security headers, problem-detail errors, health checks and
+  an OpenAPI document (`docs/api/openapi.json`).
+
+### Changed
+- `cwc-core` may only use the `java.base` and `java.logging` JDK modules (compiler check).
+- The release workflow builds and tests only the desktop app and the core.
+
 ## [1.0.0] - 2026-11-29
 
 First packaged release of the desktop app. Reports are stored on this computer only

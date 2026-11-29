@@ -211,16 +211,16 @@ Java 25 and JavaFX 27).
 
 ## Build, run and test
 
-The build has two modules (see [Project layout](#project-layout)): `cwc-core` (plain
-Java: accounts, permissions, validation, reports, services and repository interfaces)
-and `cwc-desktop` (the JavaFX app with its SQLite storage). Run Maven from the
-repository root:
+The build has three modules (see [Project layout](#project-layout)): `cwc-core` (plain
+Java: accounts, permissions, validation, reports, services and repository interfaces),
+`cwc-desktop` (the JavaFX app with its SQLite storage) and `cwc-server` (the shared server,
+work in progress; see [Server](#server)). Run Maven from the repository root:
 
 ```sh
 # Run the application (compiles cwc-core and cwc-desktop first)
 ./mvnw -pl cwc-desktop -am compile javafx:run
 
-# Compile and run all tests of both modules
+# Compile and run all tests of all modules (no database needed)
 ./mvnw verify
 
 # Only the core tests
@@ -236,7 +236,10 @@ Tests cover the model, persistence and service layers and do not need a display.
 The JavaFX screens and the map page are not covered by `./mvnw verify`.
 SQLite tests use temporary files, never your real database. `cwc-core` must stay free of
 JavaFX, AtlantaFX, Ikonli and SQLite: the build fails if one of them becomes a
-dependency of the core module.
+dependency of the core module. Its code may also only use the `java.base` and
+`java.logging` JDK modules (no `java.sql`, `java.desktop` or `java.net.http`); the compiler
+enforces this, so neither the desktop app nor the server can pick up such code through
+the core.
 
 The jar built by `./mvnw verify` (`cwc-desktop/target/cwc-desktop-<version>.jar`) is
 not runnable on its own with `java -jar`: JavaFX must be on the module path, which the
@@ -266,6 +269,148 @@ are written to `cwc-desktop/target/dist/`. `tools/smoke-test.sh` then starts the
 app once with a throwaway home folder and database (on Linux under `xvfb-run`) and checks
 that it opens its database. `tools/make-icons.py` regenerates the app icons in
 `cwc-desktop/src/packaging/icons/` (needs Pillow; the generated icons are committed).
+
+## Server
+
+`cwc-server` is the shared server of Phase 4 (see [docs/PHASE4_PLAN.md](docs/PHASE4_PLAN.md)):
+a JSON API on Spring Boot 4.2 with PostgreSQL 16. So far (milestone P4.1) it has accounts,
+registration, login, sessions and the security log; reports, the desktop app's "Server"
+mode and the web client follow in later milestones. **Nothing is deployed**: you can run it
+on your own computer, and hosting is decided later. The desktop app does not use it yet.
+
+### Run it locally
+
+You need a JDK 17 or newer and PostgreSQL 16. On Debian or Ubuntu, start the cluster and
+create a role and a database (choose your own password; it is only read from the
+environment, never from a file in the repository):
+
+```sh
+sudo pg_ctlcluster 16 main start
+sudo -u postgres psql -c "create role cwc login password 'choose-a-password'" -c "create database cwc owner cwc"
+```
+
+Build the server and start it. The schema is created (and later upgraded) by Flyway when it
+starts:
+
+```sh
+./mvnw -pl cwc-server -am package -DskipTests
+export CWC_DB_URL=jdbc:postgresql://localhost:5432/cwc CWC_DB_USER=cwc CWC_DB_PASSWORD='choose-a-password'
+java -jar cwc-server/target/cwc-server-1.0.1-SNAPSHOT.jar
+curl http://localhost:8080/actuator/health/readiness      # {"status":"UP"}
+```
+
+Stop it with Ctrl+C, and stop PostgreSQL with `sudo pg_ctlcluster 16 main stop`.
+
+### Creating the first administrator (server)
+
+Administrators cannot be registered through the API. Create the first one with the
+`create-admin` command (same environment variables as above); it works only while no
+administrator exists, and refuses afterwards (exit code 1):
+
+```sh
+java -jar cwc-server/target/cwc-server-1.0.1-SNAPSHOT.jar create-admin --id admin --email admin@example.org
+```
+
+The password is asked twice on a terminal (not shown while typing), or read from the first
+line of standard input when piped, or from the file named by `CWC_ADMIN_PASSWORD_FILE`
+(e.g. a container secret). `--first-name` and `--last-name` are optional. The password is
+never echoed or logged. Exit codes: 0 created, 1 refused, 2 wrong arguments.
+
+### Configuration
+
+Everything is set with environment variables; secrets only ever come from the environment
+(or a file named by one), never from the repository.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CWC_DB_URL` | (required) | JDBC URL of the PostgreSQL 16 database, e.g. `jdbc:postgresql://localhost:5432/cwc` |
+| `CWC_DB_USER`, `CWC_DB_PASSWORD` | (none) | Database role and password |
+| `CWC_PORT` | `8080` | HTTP port |
+| `CWC_TRUSTED_PROXIES` | (none) | Comma-separated IP addresses or CIDR ranges of reverse proxies whose `X-Forwarded-For` is trusted for the client address (rate limits, security log). Without it the connection's address is used. |
+| `CWC_SECURE_COOKIES` | `true` | `__Host-` cookies with the `Secure` flag, and HSTS. Set to `false` only to try the cookie (browser) flow over plain `http://localhost`; the desktop flow (Bearer token) does not need it. |
+| `CWC_TILE_HOST` | (none) | Map tile host allowed in the Content-Security-Policy (`img-src`), for the web client (P4.7) |
+| `CWC_OPENAPI_ENABLED` | `false` | Serve the OpenAPI document at `/v3/api-docs` |
+| `CWC_ADMIN_PASSWORD_FILE` | (none) | `create-admin` only: read the password from this file |
+
+Session lifetimes and request limits are Spring properties (pass them as `--name=value`
+or as environment variables with the dots made underscores and the dashes dropped, such as
+`CWC_SESSIONS_WEBIDLE=45m`): `cwc.sessions.web-idle`
+(30m), `cwc.sessions.web-absolute` (12h), `cwc.sessions.desktop-idle` (14d),
+`cwc.sessions.desktop-absolute` (30d), `cwc.rate-limits.login-per-minute` (10) and
+`cwc.rate-limits.register-per-hour` (5).
+
+### API
+
+All endpoints are under `/api/v1` and speak JSON; the full description is the generated
+[OpenAPI document](docs/api/openapi.json). Errors are RFC 9457 problem details
+(`application/problem+json`) with a status and a message, never a stack trace.
+
+| Method | Path | |
+|---|---|---|
+| POST | `/auth/register` | Register (User, Worker or Manager; never Admin) and sign in; 201 |
+| POST | `/auth/login` | Sign in; 401 with the desktop app's messages (wrong id or password, banned, locked), 429 when over the limit |
+| POST | `/auth/logout` | End this session; 204 |
+| GET | `/auth/me` | The signed-in account: id, username, type, permissions, profile |
+| POST | `/auth/password` | Change the password (`currentPassword`, `newPassword`); signs out the account's other sessions |
+| GET | `/auth/csrf` | CSRF token for browser clients |
+| PATCH | `/me` | Change profile fields (missing fields keep their value) |
+
+Health checks: `/actuator/health/liveness` and `/actuator/health/readiness`.
+
+**Clients.** The desktop app sends `X-CWC-Client: desktop` when registering or logging in,
+gets `{"token": ...}` in the response, and then sends `Authorization: Bearer <token>`; it
+needs no cookie and no CSRF token. A browser gets the session as an HttpOnly cookie
+(`__Host-cwc_session`, `SameSite=Lax`), fetches a CSRF token from `/auth/csrf` and sends it
+in `X-CSRF-TOKEN` with every POST, PATCH, PUT and DELETE (including login and registration);
+it fetches a new one after logging in or out.
+
+After changing an endpoint, regenerate the committed OpenAPI document (the build fails
+while it is out of date):
+
+```sh
+./mvnw -pl cwc-server -am test -Dtest=OpenApiDocumentTest -Dsurefire.failIfNoSpecifiedTests=false -Dcwc.openapi.write=true
+```
+
+### How the server protects accounts
+
+- The same rules as the desktop app, from `cwc-core`: input validation, PBKDF2 password
+  hashes in the same format, the generic "Invalid log in" message, and the lockout (5 failed
+  logins for an id within 15 minutes lock it for 15 minutes).
+- Sessions are opaque 256-bit random tokens. The database only stores their SHA-256 hash.
+  Browser sessions end after 30 minutes unused or 12 hours at most, desktop sessions after
+  14 days unused or 30 days at most. The account is read again on every request.
+- Logout, password change (the other sessions), ban and delete remove the sessions at once,
+  so the next request with them gets 401. Deleting an account keeps its id (for reports)
+  and clears its personal fields and password hash; the username becomes free again.
+- Per client address: at most 10 login or password-change attempts per minute and 5
+  registrations per hour; more get 429 with `Retry-After`.
+- Every response carries a strict Content-Security-Policy, HSTS, `X-Content-Type-Options:
+  nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY` and a Permissions-Policy.
+  Request bodies are limited to 16 KB, unknown JSON fields are rejected, and enum values must
+  match exactly (`"Worker"`, not `"worker"`).
+- The security log (`security_log`) is append-only: database triggers refuse every update
+  and delete (only a future retention job may delete old rows). It records the client
+  address of each event. Logs never contain passwords, tokens or request bodies.
+
+### Server tests
+
+`./mvnw verify` runs the server's tests without a database: the acceptance scenarios
+(registration, login, lockout, rate limits, revocation, CSRF, headers, errors) run over
+real HTTP against the whole server with in-memory storage. The integration tests run the
+same scenarios, the repository contract tests and schema checks against a real
+PostgreSQL 16:
+
+```sh
+sudo pg_ctlcluster 16 main start
+sudo -u postgres psql -c "create role cwc_test login password 'test'" -c "create database cwc_test owner cwc_test"
+export CWC_TEST_DB_URL='jdbc:postgresql://localhost:5432/cwc_test?user=cwc_test&password=test'
+./mvnw -Pit verify
+```
+
+The tests empty that database, so never point `CWC_TEST_DB_URL` at data you want to keep.
+Without `CWC_TEST_DB_URL` they use Testcontainers (`postgres:16`) if a Docker daemon is
+running, and otherwise fail with a message saying what to set. CI runs them against a
+`postgres:16` service container.
 
 ## Data storage
 
@@ -441,7 +586,8 @@ can be recorded.
 
 ```
 pom.xml                         Parent build: versions, plugins, enforcer rules; modules below
-cwc-core/                       Plain Java, shared by the desktop app and the planned server
+cwc-core/                       Plain Java (java.base and java.logging only), shared by the
+                                desktop app and the server
   src/main/java/model/          Accounts, roles/permissions, validation, water source and
                                 purity reports, coordinates and distances (GeoPoint)
   src/main/java/model/persistence  Repository interfaces and in-memory implementations
@@ -450,6 +596,14 @@ cwc-core/                       Plain Java, shared by the desktop app and the pl
                                 SecurityLog, permission checks (AccessControl)
   src/test/java/                JUnit 5 tests; the repository contract tests and test
                                 utilities are also published as a test-jar for cwc-desktop
+cwc-server/                     The shared server (Spring Boot; depends on cwc-core, never on cwc-desktop)
+  src/main/java/server/         ServerApplication (also runs create-admin); auth (sessions,
+                                tokens, password change), web (API controllers, security
+                                filters and headers, errors, rate limits), persistence
+                                (PostgreSQL repositories), cli, config
+  src/main/resources/db/migration  Flyway migrations (PostgreSQL schema)
+  src/test/java/                Hermetic tests (in-memory storage) and *IT integration tests
+                                against PostgreSQL (-Pit)
 cwc-desktop/                    The JavaFX desktop app (depends on cwc-core)
   src/main/java/fxapp/          Application entry point (fxapp.Main), navigation and theme
                                 (Theme); AppContext builds the services and opens the
@@ -472,7 +626,9 @@ tools/                          gen-zone-coordinates.py (regenerates the time-zo
                                 package.sh / smoke-test.sh (installers), make-icons.py
 docs/MODERNIZATION_PLAN.md      Modernization phases and status
 docs/PHASE4_PLAN.md             Phase 4 (shared server): decisions, architecture, milestones
-.github/workflows/ci.yml        GitHub Actions: ./mvnw -B verify on push and pull request
+docs/api/openapi.json           Generated OpenAPI document of the server API
+.github/workflows/ci.yml        GitHub Actions: ./mvnw -B verify, and the server's integration
+                                tests against PostgreSQL 16, on push and pull request
 .github/workflows/release.yml   GitHub Actions: installers for all three systems; GitHub Release on v* tags
 LICENSE, THIRD-PARTY-NOTICES.md The project's MIT licence and the licences of bundled software
 cwc-desktop/src/packaging/      Installer icons and the OpenJFX licence and component notices

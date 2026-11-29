@@ -61,7 +61,7 @@ milestones (P4.0–P4.7) and their acceptance checklists are in
 - [x] Approximate location at sign-in (IP lookup with time-zone fallback, privacy setting, schema v3 `app_settings`); open item: verify the default provider's live response on a networked machine
 - [ ] Phase 4 – shared server (decided; see [PHASE4_PLAN.md](PHASE4_PLAN.md))
   - [x] P4.0 Multi-module split (`cwc-core`, `cwc-desktop`), no behaviour change
-  - [ ] P4.1 Server skeleton and authentication
+  - [x] P4.1 Server skeleton and authentication (`cwc-server`: accounts, sessions, auth API, throttling, `create-admin`, PostgreSQL schema V1; nothing deployed)
   - [ ] P4.2 Reports and history API
   - [ ] P4.3 Desktop "Server" mode
   - [ ] P4.4 Admin and security log over the API
