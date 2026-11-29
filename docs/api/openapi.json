@@ -17,6 +17,9 @@
     "cookie" : [ ]
   } ],
   "tags" : [ {
+    "description" : "Water source and purity reports, purity history",
+    "name" : "Reports"
+  }, {
     "description" : "Accounts and sessions",
     "name" : "Auth"
   }, {
@@ -361,6 +364,496 @@
         "summary" : "Change profile fields",
         "tags" : [ "Profile" ]
       }
+    },
+    "/api/v1/purity-history" : {
+      "get" : {
+        "description" : "Managers. Monthly averages of virus or contaminant PPM over the purity reports within radiusKm (great-circle distance) of lat/lon, filed in the given year in the given time zone's calendar. The same computation as the desktop app's chart.",
+        "operationId" : "history",
+        "parameters" : [ {
+          "description" : "Latitude, -90 to 90",
+          "in" : "query",
+          "name" : "lat",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Longitude, -180 to 180",
+          "in" : "query",
+          "name" : "lon",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Radius in km, more than 0 and at most 20000",
+          "in" : "query",
+          "name" : "radiusKm",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Calendar year, 1900 to 9999",
+          "in" : "query",
+          "name" : "year",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Virus or Contaminant",
+          "in" : "query",
+          "name" : "metric",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Time zone id for the calendar months (default UTC)",
+          "in" : "query",
+          "name" : "zone",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PurityHistoryResponse"
+                }
+              }
+            },
+            "description" : "The averages; months without reports are left out"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Invalid location, radius, year, metric or zone"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not logged in"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Only Managers may view the purity history"
+          }
+        },
+        "summary" : "Purity history near a location",
+        "tags" : [ "Reports" ]
+      }
+    },
+    "/api/v1/purity-reports" : {
+      "get" : {
+        "description" : "Workers and Managers; paged like source reports.",
+        "operationId" : "listPurity",
+        "parameters" : [ {
+          "description" : "minLat,minLon,maxLat,maxLon; minLon > maxLon crosses the 180th meridian",
+          "in" : "query",
+          "name" : "bbox",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Only reports with a higher number (default 0)",
+          "in" : "query",
+          "name" : "after",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Page size, 1 to 500 (default 100)",
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PurityReportPage"
+                }
+              }
+            },
+            "description" : "One page"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Invalid bbox, after or limit"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not logged in"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "This account type may not view purity reports"
+          }
+        },
+        "summary" : "List water purity reports",
+        "tags" : [ "Reports" ]
+      },
+      "post" : {
+        "description" : "Workers and Managers. The reporter and the time are set by the server. At most 30 new reports per minute and account.",
+        "operationId" : "createPurity",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PurityReportRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PurityReportResponse"
+                }
+              }
+            },
+            "description" : "Filed"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Invalid report"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not logged in"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "This account type may not file purity reports"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many new reports"
+          }
+        },
+        "summary" : "File a water purity report",
+        "tags" : [ "Reports" ]
+      }
+    },
+    "/api/v1/purity-reports/{number}" : {
+      "get" : {
+        "description" : "Workers and Managers.",
+        "operationId" : "getPurity",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "number",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PurityReportResponse"
+                }
+              }
+            },
+            "description" : "The report"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not logged in"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "This account type may not view purity reports"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such report"
+          }
+        },
+        "summary" : "One water purity report",
+        "tags" : [ "Reports" ]
+      }
+    },
+    "/api/v1/source-reports" : {
+      "get" : {
+        "description" : "Ascending by number, keyset paged: pass the page's nextAfter as after for the next one.",
+        "operationId" : "listSource",
+        "parameters" : [ {
+          "description" : "minLat,minLon,maxLat,maxLon; minLon > maxLon crosses the 180th meridian",
+          "in" : "query",
+          "name" : "bbox",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Only reports with a higher number (default 0)",
+          "in" : "query",
+          "name" : "after",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Page size, 1 to 500 (default 100)",
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceReportPage"
+                }
+              }
+            },
+            "description" : "One page"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Invalid bbox, after or limit"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not logged in"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "This account type may not view source reports"
+          }
+        },
+        "summary" : "List water source reports",
+        "tags" : [ "Reports" ]
+      },
+      "post" : {
+        "description" : "Users, Workers and Managers. The reporter and the time are set by the server. At most 30 new reports per minute and account.",
+        "operationId" : "createSource",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SourceReportRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceReportResponse"
+                }
+              }
+            },
+            "description" : "Filed"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Invalid report"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not logged in"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "This account type may not file source reports"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many new reports"
+          }
+        },
+        "summary" : "File a water source report",
+        "tags" : [ "Reports" ]
+      }
+    },
+    "/api/v1/source-reports/{number}" : {
+      "get" : {
+        "operationId" : "getSource",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "number",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceReportResponse"
+                }
+              }
+            },
+            "description" : "The report"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not logged in"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such report"
+          }
+        },
+        "summary" : "One water source report",
+        "tags" : [ "Reports" ]
+      }
     }
   },
   "components" : {
@@ -426,6 +919,23 @@
           }
         }
       },
+      "Month" : {
+        "type" : "object",
+        "properties" : {
+          "average" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "month" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "reports" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
       "PasswordChangeRequest" : {
         "type" : "object",
         "properties" : {
@@ -485,6 +995,124 @@
           }
         }
       },
+      "PurityHistoryResponse" : {
+        "type" : "object",
+        "properties" : {
+          "count" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "latitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "longitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "metric" : {
+            "type" : "string",
+            "enum" : [ "Virus PPM", "Contaminant PPM" ]
+          },
+          "months" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Month"
+            }
+          },
+          "radiusKm" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "year" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "zone" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PurityReportPage" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PurityReportResponse"
+            }
+          },
+          "nextAfter" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "PurityReportRequest" : {
+        "type" : "object",
+        "properties" : {
+          "contaminantPpm" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "latitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "longitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "overallCondition" : {
+            "type" : "string",
+            "enum" : [ "Safe", "Treatable", "Unsafe" ]
+          },
+          "virusPpm" : {
+            "type" : "number",
+            "format" : "double"
+          }
+        }
+      },
+      "PurityReportResponse" : {
+        "type" : "object",
+        "properties" : {
+          "contaminantPpm" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "latitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "longitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "number" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "overallCondition" : {
+            "type" : "string",
+            "enum" : [ "Safe", "Treatable", "Unsafe" ]
+          },
+          "reportedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "reporter" : {
+            "type" : "string"
+          },
+          "reporterId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "virusPpm" : {
+            "type" : "number",
+            "format" : "double"
+          }
+        }
+      },
       "RegisterRequest" : {
         "type" : "object",
         "properties" : {
@@ -522,6 +1150,78 @@
           },
           "token" : {
             "type" : "string"
+          }
+        }
+      },
+      "SourceReportPage" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SourceReportResponse"
+            }
+          },
+          "nextAfter" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "SourceReportRequest" : {
+        "type" : "object",
+        "properties" : {
+          "latitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "longitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "waterCondition" : {
+            "type" : "string",
+            "enum" : [ "Clear", "Muddy", "Potable", "Waste" ]
+          },
+          "waterType" : {
+            "type" : "string",
+            "enum" : [ "Lake", "River", "Creek", "Well", "Stream", "Pond", "Oasis", "Spout" ]
+          }
+        }
+      },
+      "SourceReportResponse" : {
+        "type" : "object",
+        "properties" : {
+          "latitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "longitude" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "number" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "reportedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "reporter" : {
+            "type" : "string"
+          },
+          "reporterId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "waterCondition" : {
+            "type" : "string",
+            "enum" : [ "Clear", "Muddy", "Potable", "Waste" ]
+          },
+          "waterType" : {
+            "type" : "string",
+            "enum" : [ "Lake", "River", "Creek", "Well", "Stream", "Pond", "Oasis", "Spout" ]
           }
         }
       }

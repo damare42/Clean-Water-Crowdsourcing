@@ -35,6 +35,16 @@ public class InMemoryStorageConfiguration {
     }
 
     @Bean
+    InMemoryServerReportRepository sourceReportRepository(InMemoryServerAccountRepository accounts) {
+        return new InMemoryServerReportRepository(accounts);
+    }
+
+    @Bean
+    InMemoryServerPurityReportRepository purityReportRepository(InMemoryServerAccountRepository accounts) {
+        return new InMemoryServerPurityReportRepository(accounts);
+    }
+
+    @Bean
     InMemorySettingsRepository settingsRepository() {
         return new InMemorySettingsRepository();
     }

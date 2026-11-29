@@ -138,12 +138,22 @@ public class CwcProperties {
         }
     }
 
-    /** Per-client-address request limits. */
+    /** Request limits per client address (and, for reports, per account). */
     public static class RateLimits {
         /** Login (and password change) attempts per minute from one address. */
         private int loginPerMinute = 10;
         /** Registrations per hour from one address. */
         private int registerPerHour = 5;
+        /** New reports per minute from one account. */
+        private int reportsPerMinute = 30;
+
+        public int getReportsPerMinute() {
+            return reportsPerMinute;
+        }
+
+        public void setReportsPerMinute(int reportsPerMinute) {
+            this.reportsPerMinute = reportsPerMinute;
+        }
 
         public int getLoginPerMinute() {
             return loginPerMinute;
