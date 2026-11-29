@@ -24,7 +24,8 @@ jobs:
           cache: maven
 
       - name: Build and test
-        # The wrapper pins the Maven version; the root build covers cwc-core and cwc-desktop.
+        # The wrapper pins the Maven version; the root build covers cwc-core, cwc-desktop and
+        # cwc-server (hermetic: no database). It fails if docs/api/openapi.json is out of date.
         run: ./mvnw -B verify
 
       - name: Upload test reports
@@ -33,3 +34,48 @@ jobs:
         with:
           name: surefire-reports
           path: '**/target/surefire-reports/'
+
+  server-integration:
+    # cwc-server's integration tests (*IT, -Pit) against a throwaway PostgreSQL 16.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # Credentials of the throwaway CI database only (nothing secret is stored in it).
+          POSTGRES_USER: cwc_test
+          POSTGRES_PASSWORD: cwc_test
+          POSTGRES_DB: cwc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cwc_test -d cwc_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      CWC_TEST_DB_URL: jdbc:postgresql://localhost:5432/cwc_test?user=cwc_test&password=cwc_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Integration tests against PostgreSQL 16
+        run: ./mvnw -B -Pit -pl cwc-server -am verify
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-integration-reports
+          path: |
+            cwc-server/target/surefire-reports/
+            cwc-server/target/failsafe-reports/

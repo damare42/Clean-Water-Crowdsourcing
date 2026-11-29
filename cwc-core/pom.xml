@@ -24,6 +24,24 @@
     <build>
         <plugins>
             <plugin>
+                <!-- The core may only use the java.base and java.logging JDK modules: no java.sql,
+                     java.desktop, java.net.http etc. The desktop app and the server depend on the
+                     core, so anything else here would leak into both. Tests are not limited. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>default-compile</id>
+                        <configuration>
+                            <compilerArgs>
+                                <arg>--limit-modules</arg>
+                                <arg>java.base,java.logging</arg>
+                            </compilerArgs>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
                 <executions>

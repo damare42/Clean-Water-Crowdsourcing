@@ -37,10 +37,14 @@ Rejected alternatives are summarised in Appendix A.
 
 ## 2. Versions and environment notes
 
-- **Spring Boot 4.2.0** (baseline Java 17). Its BOM pins Flyway 12.11, pgJDBC 42.7.14,
-  Jackson 3.1.8 and Testcontainers 2.0.5. Further libraries: bucket4j_jdk17-core 8.22.0,
-  springdoc-openapi 3.2.0, Caffeine 3.3.1. These versions were noted while planning;
-  confirm them against the Spring Boot BOM when P4.1 starts.
+- **Spring Boot 4.2.0** (baseline Java 17). Its BOM pins Flyway 12.11.0, pgJDBC 42.7.14,
+  Jackson 3.1.8, Testcontainers 2.0.5, Caffeine 3.3.1 and JUnit 6.1.3. Further libraries:
+  bucket4j_jdk17-core 8.22.0 and springdoc-openapi 3.2.1.
+  - **Confirmed at P4.1** against the 4.2.0 BOM. One change from planning: springdoc-openapi
+    **3.2.1** instead of 3.2.0, because 3.2.1 is the release built against Spring Boot 4.2.0
+    (3.2.0 targets 4.1).
+  - `cwc-server` uses JUnit 6.1.3 and surefire/failsafe 3.6.1, as pinned by Spring Boot;
+    `cwc-core` and `cwc-desktop` keep the root pom's JUnit 5 and surefire versions.
 - **PostgreSQL 16.** The extensions `cube`, `earthdistance` and `pgcrypto` are enough;
   **PostGIS is not required.**
 - **Docker is optional for development.** Integration tests take a database URL
@@ -401,6 +405,37 @@ two path changes:
 
 ### P4.1 — Server skeleton and authentication
 
+**Status: done** (commits P4.1a–P4.1d). Notes on how it was built:
+- **Lockout** reuses the core `AuthService` unchanged, so it is worked out from the security log
+  as on the desktop. `login_failures` holds the failed logins of the last day (written in the
+  same transaction as the log entry, pruned daily) and answers the failure counts.
+- **Ban and delete** revoke the account's sessions in the same SQL statement
+  (`ServerAccountRepository`); the admin endpoints that call them come with P4.4.
+- **Extra event type** `PASSWORD_CHANGED`, next to `SESSION_REVOKED`, `RATE_LIMITED` and
+  `IMPORTED`. These server-only types are not added to the core's `SecurityEventType`, so the
+  desktop's SQLite schema is unchanged.
+- **Other additions:** `PATCH /me` (profile) is already in P4.1. The `imports` table comes with
+  P4.5.
+- **CSRF:** login and registration from a browser need the CSRF token as well.
+- **HSTS** is sent on every response while secure cookies are on, because the server runs behind
+  a TLS proxy.
+- **The release workflow** builds only `cwc-desktop` and `cwc-core`.
+- **Review follow-ups (P4.1e):**
+  - The 16 KB body limit is the first servlet filter. It reads at most 16 KB + 1 of any body,
+    form bodies are never parsed, and the form-content filter is off.
+  - `server.forward-headers-strategy=none`, so only `CWC_TRUSTED_PROXIES` decides about
+    `X-Forwarded-For`, also on detected cloud platforms.
+  - Impossible login usernames get the generic 401 without reaching the log, and the core
+    `AuthService` cleans the ids it logs.
+  - JSON: duplicate fields and number or boolean coercion to text are rejected.
+  - The CSRF token is accepted from the header only.
+  - Firewall rejections and 404s are problem responses with the security headers (the 404
+    without echoing the path).
+  - Readiness includes the database.
+  - Password and profile changes go by account id.
+  - A wrong current password counts towards the lockout.
+  - IPv6 rate limits apply per /64.
+
 **Work**
 - `cwc-server`: Spring Boot 4.2 parent BOM imported in the module via `dependencyManagement`; the root stays a plain parent.
 - Flyway V1: `accounts`, `sessions`, `login_failures`, `security_log`, `app_settings`.
@@ -487,6 +522,16 @@ two path changes:
 - `deploy/backup.sh` (`pg_dump` with rotation) and a restore guide.
 - README "Run your own server" with an environment-variable table.
 - CI: the image build and `docker compose config` validation. A push to a registry happens only if the owner later adds credentials.
+
+- **Database roles (required, from the P4.1 review).** Today the server runs as the role
+  that owns the schema, so the security log's append-only triggers only stop accidents:
+  that role could drop them. Split it in two:
+  - a migration role that owns the tables and runs Flyway (`spring.flyway.user`);
+  - a runtime role with only the privileges it needs: `INSERT` and `SELECT` on
+    `security_log` (no `UPDATE`, `DELETE` or `TRUNCATE`), and retention through a
+    `SECURITY DEFINER` function owned by the migration role.
+
+  Add a test that the runtime role cannot change or delete log rows.
 
 **Acceptance**
 1. The image builds in CI.
