@@ -37,8 +37,9 @@ public record SecurityEvent(long sequence, Instant occurredAt, SecurityEventType
 
     /**
      * @param text any text, or null
-     * @return the text as it is stored: "" for null, control characters replaced by
-     *         spaces, at most {@value #MAX_TEXT_LENGTH} characters
+     * @return the text as it is stored: "" for null, control characters and the Unicode
+     *         line and paragraph separators replaced by spaces, at most
+     *         {@value #MAX_TEXT_LENGTH} characters
      */
     public static String clean(String text) {
         if (text == null) {
@@ -48,8 +49,17 @@ public record SecurityEvent(long sequence, Instant occurredAt, SecurityEventType
         StringBuilder out = new StringBuilder(cut.length());
         for (int i = 0; i < cut.length(); i++) {
             char c = cut.charAt(i);
-            out.append(Character.isISOControl(c) ? ' ' : c);
+            out.append(isLineBreaking(c) ? ' ' : c);
         }
         return out.toString();
+    }
+
+    /**
+     * @return true for control characters (which include CR, LF and NEL) and for the Unicode
+     *         line and paragraph separators U+2028 and U+2029, which also start a new line in
+     *         some log viewers
+     */
+    public static boolean isLineBreaking(char c) {
+        return Character.isISOControl(c) || c == '\u2028' || c == '\u2029';
     }
 }
