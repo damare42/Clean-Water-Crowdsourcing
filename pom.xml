@@ -10,11 +10,12 @@
     <packaging>pom</packaging>
 
     <name>Clean Water Crowdsourcing</name>
-    <description>Crowdsourced water source reports: shared core and JavaFX desktop app.</description>
+    <description>Crowdsourced water source reports: shared core, JavaFX desktop app and server.</description>
 
     <modules>
         <module>cwc-core</module>
         <module>cwc-desktop</module>
+        <module>cwc-server</module>
     </modules>
 
     <properties>

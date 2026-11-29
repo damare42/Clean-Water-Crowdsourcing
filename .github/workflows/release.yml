@@ -20,7 +20,8 @@ on:
       - 'cwc-desktop/src/main/**'
       - 'cwc-core/src/main/**'
       - 'pom.xml'
-      - 'cwc-*/pom.xml'
+      - 'cwc-core/pom.xml'
+      - 'cwc-desktop/pom.xml'
       - 'LICENSE'
       - 'THIRD-PARTY-NOTICES.md'
   workflow_dispatch:
@@ -110,7 +111,9 @@ jobs:
             "C:\Program Files (x86)\WiX Toolset v3.14\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
           }
       - name: Build and test
-        run: ./mvnw -B -Drevision="$VERSION" verify
+        # Only what the installers contain: cwc-desktop and cwc-core (the server is built and
+        # tested by the CI workflow).
+        run: ./mvnw -B -Drevision="$VERSION" -pl cwc-desktop -am verify
       - name: Package
         run: tools/package.sh "$VERSION"
       - name: Smoke test the packaged app
