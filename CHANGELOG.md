@@ -13,8 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (cookie with CSRF token for browsers, Bearer token for the desktop app), per-address request
   limits, a `create-admin` command, security headers, problem-detail errors, health checks and
   an OpenAPI document (`docs/api/openapi.json`).
+- Server, second part (P4.2): water source and purity reports over the API (file, list with
+  a bounding box that may cross the 180th meridian and keyset paging, get by number) and the
+  purity history (the same monthly averages as the desktop chart), with the desktop app's
+  permissions; schema version 2. New core class `model.BoundingBox`.
 
 ### Changed
+- The security log and the server's text checks also treat the Unicode line and paragraph
+  separators (U+2028, U+2029) as line breaks.
 - `cwc-core` may only use the `java.base` and `java.logging` JDK modules (compiler check).
 - The release workflow builds and tests only the desktop app and the core.
 

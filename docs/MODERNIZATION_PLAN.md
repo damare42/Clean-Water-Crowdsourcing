@@ -62,7 +62,7 @@ milestones (P4.0–P4.7) and their acceptance checklists are in
 - [ ] Phase 4 – shared server (decided; see [PHASE4_PLAN.md](PHASE4_PLAN.md))
   - [x] P4.0 Multi-module split (`cwc-core`, `cwc-desktop`), no behaviour change
   - [x] P4.1 Server skeleton and authentication (`cwc-server`: accounts, sessions, auth API, throttling, `create-admin`, PostgreSQL schema V1; nothing deployed)
-  - [ ] P4.2 Reports and history API
+  - [x] P4.2 Reports and history API (schema V2, report endpoints with bounding box and keyset paging, purity history matching the desktop chart)
   - [ ] P4.3 Desktop "Server" mode
   - [ ] P4.4 Admin and security log over the API
   - [ ] P4.5 SQLite import

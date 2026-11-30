@@ -1,10 +1,13 @@
 package server.web;
 
+import model.security.SecurityEvent;
+
 import org.springframework.http.HttpStatus;
 
 /**
  * Limits on text fields of request bodies, on top of the core's validation rules: at most
- * {@value #MAX_TEXT} characters (the security log keeps 200) and no control characters.
+ * {@value #MAX_TEXT} characters (the security log keeps 200) and no control characters or
+ * Unicode line/paragraph separators.
  */
 final class InputRules {
 
@@ -26,7 +29,7 @@ final class InputRules {
             return false;
         }
         for (int i = 0; i < value.length(); i++) {
-            if (Character.isISOControl(value.charAt(i))) {
+            if (SecurityEvent.isLineBreaking(value.charAt(i))) {
                 return false;
             }
         }
@@ -49,7 +52,7 @@ final class InputRules {
             throw new ApiException(HttpStatus.BAD_REQUEST, field + " must be at most " + MAX_TEXT + " characters");
         }
         for (int i = 0; i < value.length(); i++) {
-            if (Character.isISOControl(value.charAt(i))) {
+            if (SecurityEvent.isLineBreaking(value.charAt(i))) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, field + " must not contain control characters");
             }
         }
