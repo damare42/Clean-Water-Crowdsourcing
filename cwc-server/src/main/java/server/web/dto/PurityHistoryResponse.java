@@ -1,5 +1,6 @@
 package server.web.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import model.MonthlyAverage;
 import model.PurityHistory;
 import model.PurityMetric;
@@ -20,7 +21,9 @@ import java.util.List;
  * @param months    the averages in calendar order
  */
 public record PurityHistoryResponse(double latitude, double longitude, double radiusKm, int year,
-                                    PurityMetric metric, String zone, int count, List<Month> months) {
+                                    // The constant names, as written (PurityMetric.toString() is a label).
+                                    @Schema(allowableValues = {"Virus", "Contaminant"}) PurityMetric metric,
+                                    String zone, int count, List<Month> months) {
 
     /**
      * @param month   1 (January) to 12

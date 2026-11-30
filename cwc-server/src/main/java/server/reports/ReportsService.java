@@ -1,6 +1,5 @@
 package server.reports;
 
-import model.Account;
 import model.BoundingBox;
 import model.GeoPoint;
 import model.MonthlyAverage;
@@ -31,8 +30,9 @@ import java.util.Optional;
 
 /**
  * Reports and the purity history for the API. Permissions are the core's
- * ({@code AccountType} → {@link Permission}), checked here through {@link AccessControl},
- * which records every denial in the security log. Creating a report goes through the core
+ * ({@code AccountType} → {@link Permission}), checked here through {@link DenialThrottle}:
+ * denials are recorded in the security log by the core {@link AccessControl}, at most once
+ * per account, permission and minute. Creating a report goes through the core
  * {@link ReportService} and {@link PurityReportService} (same validation, server clock); the
  * history uses the core's exact computation ({@link PurityReportService#monthlyAverages}) on
  * the candidates of a bounding-box query.
@@ -46,11 +46,11 @@ public class ReportsService {
     private final PurityReportService purityReports;
     private final ServerReportRepository sourceRepository;
     private final ServerPurityReportRepository purityRepository;
-    private final AccessControl access;
+    private final DenialThrottle access;
 
     public ReportsService(ReportService sourceReports, PurityReportService purityReports,
                           ServerReportRepository sourceRepository, ServerPurityReportRepository purityRepository,
-                          AccessControl access) {
+                          DenialThrottle access) {
         this.sourceReports = Objects.requireNonNull(sourceReports, "sourceReports");
         this.purityReports = Objects.requireNonNull(purityReports, "purityReports");
         this.sourceRepository = Objects.requireNonNull(sourceRepository, "sourceRepository");
@@ -64,6 +64,7 @@ public class ReportsService {
      */
     public StoredSourceReport createSource(CurrentSession session, double latitude, double longitude,
                                            WaterSourceType type, WaterSourceCondition condition) {
+        access.require(session, Permission.SUBMIT_SOURCE_REPORT);
         WaterSourceReport report = sourceReports.submit(session.account(), latitude, longitude, type, condition);
         return new StoredSourceReport(report, session.accountId());
     }
@@ -71,7 +72,7 @@ public class ReportsService {
     /**
      * @throws model.service.PermissionDeniedException without {@link Permission#VIEW_SOURCE_REPORTS}
      */
-    public Page<StoredSourceReport> listSource(Account viewer, BoundingBox box, int after, int limit) {
+    public Page<StoredSourceReport> listSource(CurrentSession viewer, BoundingBox box, int after, int limit) {
         access.require(viewer, Permission.VIEW_SOURCE_REPORTS);
         return Page.of(sourceRepository.page(box, after, checkLimit(limit) + 1), limit,
                 r -> r.report().getReportNumber());
@@ -80,7 +81,7 @@ public class ReportsService {
     /**
      * @throws model.service.PermissionDeniedException without {@link Permission#VIEW_SOURCE_REPORTS}
      */
-    public Optional<StoredSourceReport> getSource(Account viewer, int number) {
+    public Optional<StoredSourceReport> getSource(CurrentSession viewer, int number) {
         access.require(viewer, Permission.VIEW_SOURCE_REPORTS);
         return sourceRepository.find(number);
     }
@@ -91,6 +92,7 @@ public class ReportsService {
      */
     public StoredPurityReport createPurity(CurrentSession session, GeoPoint location, WaterPurityCondition condition,
                                            double virusPpm, double contaminantPpm) {
+        access.require(session, Permission.SUBMIT_PURITY_REPORT);
         WaterPurityReport report = purityReports.submit(session.account(), location, condition, virusPpm,
                 contaminantPpm);
         return new StoredPurityReport(report, session.accountId());
@@ -99,7 +101,7 @@ public class ReportsService {
     /**
      * @throws model.service.PermissionDeniedException without {@link Permission#VIEW_PURITY_REPORTS}
      */
-    public Page<StoredPurityReport> listPurity(Account viewer, BoundingBox box, int after, int limit) {
+    public Page<StoredPurityReport> listPurity(CurrentSession viewer, BoundingBox box, int after, int limit) {
         access.require(viewer, Permission.VIEW_PURITY_REPORTS);
         return Page.of(purityRepository.page(box, after, checkLimit(limit) + 1), limit,
                 r -> r.report().getReportNumber());
@@ -108,7 +110,7 @@ public class ReportsService {
     /**
      * @throws model.service.PermissionDeniedException without {@link Permission#VIEW_PURITY_REPORTS}
      */
-    public Optional<StoredPurityReport> getPurity(Account viewer, int number) {
+    public Optional<StoredPurityReport> getPurity(CurrentSession viewer, int number) {
         access.require(viewer, Permission.VIEW_PURITY_REPORTS);
         return purityRepository.find(number);
     }
@@ -121,7 +123,7 @@ public class ReportsService {
      * @throws model.service.PermissionDeniedException without {@link Permission#VIEW_PURITY_HISTORY}
      * @throws IllegalArgumentException with a user-facing message for an invalid radius or year
      */
-    public PurityHistory history(Account viewer, GeoPoint center, double radiusKm, int year, PurityMetric metric,
+    public PurityHistory history(CurrentSession viewer, GeoPoint center, double radiusKm, int year, PurityMetric metric,
                                  ZoneId zone) {
         access.require(viewer, Permission.VIEW_PURITY_HISTORY);
         Objects.requireNonNull(center, "center");

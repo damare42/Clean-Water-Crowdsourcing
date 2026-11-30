@@ -33,11 +33,17 @@ public class ReportsConfiguration {
         return new PurityReportService(reports, clock, ZoneOffset.UTC, access);
     }
 
+    /** Denials are recorded at most once per account, permission and minute. */
+    @Bean
+    DenialThrottle denialThrottle(AccessControl access, ServerEventLog events, Clock clock) {
+        return new DenialThrottle(access, events, clock, Duration.ofMinutes(1));
+    }
+
     @Bean
     ReportsService reportsService(ReportService sourceReports, PurityReportService purityReports,
                                   ServerReportRepository sourceRepository, ServerPurityReportRepository purityRepository,
-                                  AccessControl access) {
-        return new ReportsService(sourceReports, purityReports, sourceRepository, purityRepository, access);
+                                  DenialThrottle denials) {
+        return new ReportsService(sourceReports, purityReports, sourceRepository, purityRepository, denials);
     }
 
     /** New reports (of either kind) per account and minute. */

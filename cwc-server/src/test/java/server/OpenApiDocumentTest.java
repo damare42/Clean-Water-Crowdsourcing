@@ -34,6 +34,9 @@ class OpenApiDocumentTest {
         assertEquals(200, response.status(), response::toString);
         String generated = normalize(response.body());
         assertTrue(generated.contains("\"/api/v1/auth/login\""), generated);
+        // Enums are documented (and written) by constant name, never by a toString() label.
+        assertTrue(generated.contains("\"enum\" : [ \"Virus\", \"Contaminant\" ]"), "metric enum");
+        assertTrue(!generated.contains("Virus PPM") && !generated.contains("Login succeeded"), "a label leaked");
         if (Boolean.getBoolean("cwc.openapi.write")) {
             Files.createDirectories(DOCUMENT.getParent());
             Files.writeString(DOCUMENT, generated, StandardCharsets.UTF_8);

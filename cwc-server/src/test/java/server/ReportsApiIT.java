@@ -48,4 +48,9 @@ class ReportsApiIT extends ReportsApiScenarios {
                         "select detail from security_log where event_type = 'PERMISSION_DENIED'")
                 .query(String.class).single());
     }
+
+    @Override
+    protected int countServerEvents(String type) {
+        return countSecurityEvents(type);
+    }
 }

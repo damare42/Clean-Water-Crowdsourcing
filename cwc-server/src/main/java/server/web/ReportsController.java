@@ -53,12 +53,14 @@ public class ReportsController {
 
     /** Reports per page unless {@code limit} says otherwise. */
     static final int DEFAULT_PAGE = 100;
-    private static final Pattern NUMBER = Pattern.compile("[0-9]{1,9}");
-    private static final String MSG_AFTER = "after must be a report number (0 or more)";
+    /** Digits only; the value is then range-checked as an int (up to 2147483647). */
+    private static final Pattern NUMBER = Pattern.compile("[0-9]{1,20}");
+    private static final String MSG_AFTER = "after must be a report number from 0 to " + Integer.MAX_VALUE;
     private static final String MSG_LIMIT = "limit must be a whole number from 1 to " + ReportsService.MAX_PAGE;
     private static final String MSG_METRIC = "metric must be Virus or Contaminant";
     private static final String MSG_ZONE = "zone must be a time zone id such as Europe/Berlin or UTC";
     private static final String MSG_NO_REPORT = "There is no report with this number";
+    private static final String MSG_NUMBER_RANGE = "Report numbers go up to " + Integer.MAX_VALUE;
 
     private final ReportsService reports;
     private final RateLimiter reportLimiter;
@@ -102,7 +104,7 @@ public class ReportsController {
                                 @RequestParam(required = false) String after,
                                 @Parameter(description = "Page size, 1 to 500 (default 100)")
                                 @RequestParam(required = false) String limit) {
-        Page<StoredSourceReport> page = userError(() -> reports.listSource(session.account(), box(bbox),
+        Page<StoredSourceReport> page = userError(() -> reports.listSource(session, box(bbox),
                 after(after), limit(limit)));
         return new SourceReportPage(page.items().stream().map(SourceReportResponse::of).toList(), page.nextAfter());
     }
@@ -114,7 +116,7 @@ public class ReportsController {
     SourceReportResponse getSource(@Parameter(hidden = true) @AuthenticationPrincipal CurrentSession session,
                                    @PathVariable String number) {
         int n = reportNumber(number);
-        return reports.getSource(session.account(), n).map(SourceReportResponse::of)
+        return reports.getSource(session, n).map(SourceReportResponse::of)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, MSG_NO_REPORT));
     }
 
@@ -153,7 +155,7 @@ public class ReportsController {
                                 @RequestParam(required = false) String after,
                                 @Parameter(description = "Page size, 1 to 500 (default 100)")
                                 @RequestParam(required = false) String limit) {
-        Page<StoredPurityReport> page = userError(() -> reports.listPurity(session.account(), box(bbox),
+        Page<StoredPurityReport> page = userError(() -> reports.listPurity(session, box(bbox),
                 after(after), limit(limit)));
         return new PurityReportPage(page.items().stream().map(PurityReportResponse::of).toList(), page.nextAfter());
     }
@@ -166,7 +168,7 @@ public class ReportsController {
     PurityReportResponse getPurity(@Parameter(hidden = true) @AuthenticationPrincipal CurrentSession session,
                                    @PathVariable String number) {
         int n = reportNumber(number);
-        return reports.getPurity(session.account(), n).map(PurityReportResponse::of)
+        return reports.getPurity(session, n).map(PurityReportResponse::of)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, MSG_NO_REPORT));
     }
 
@@ -194,7 +196,7 @@ public class ReportsController {
                                   @Parameter(description = "Time zone id for the calendar months (default UTC)")
                                   @RequestParam(required = false) String zone) {
         String zoneId = zone == null ? "UTC" : zone;
-        return userError(() -> PurityHistoryResponse.of(reports.history(session.account(),
+        return userError(() -> PurityHistoryResponse.of(reports.history(session,
                 GeoPoint.parse(lat, lon), Validation.parseRadiusKm(radiusKm), Validation.parseYear(year),
                 metric(metric), zone(zoneId)), zoneId));
     }
@@ -217,7 +219,7 @@ public class ReportsController {
         if (!NUMBER.matcher(after).matches()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, MSG_AFTER);
         }
-        return Integer.parseInt(after);
+        return toInt(after, MSG_AFTER);
     }
 
     private static int limit(String limit) {
@@ -227,7 +229,7 @@ public class ReportsController {
         if (!NUMBER.matcher(limit).matches()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, MSG_LIMIT);
         }
-        int value = Integer.parseInt(limit);
+        int value = toInt(limit, MSG_LIMIT);
         if (value < 1 || value > ReportsService.MAX_PAGE) {
             throw new ApiException(HttpStatus.BAD_REQUEST, MSG_LIMIT);
         }
@@ -235,10 +237,27 @@ public class ReportsController {
     }
 
     private static int reportNumber(String number) {
-        if (!NUMBER.matcher(number).matches() || Integer.parseInt(number) < 1) {
+        if (!NUMBER.matcher(number).matches()) {
             throw new ApiException(HttpStatus.NOT_FOUND, MSG_NO_REPORT);
         }
-        return Integer.parseInt(number);
+        int value = toInt(number, MSG_NUMBER_RANGE);
+        if (value < 1) {
+            throw new ApiException(HttpStatus.NOT_FOUND, MSG_NO_REPORT);
+        }
+        return value;
+    }
+
+    /**
+     * @param digits one or more ASCII digits
+     * @return the value, if it fits in an int
+     * @throws ApiException (400) with the message if it does not
+     */
+    private static int toInt(String digits, String message) {
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException e) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, message);
+        }
     }
 
     private static PurityMetric metric(String metric) {

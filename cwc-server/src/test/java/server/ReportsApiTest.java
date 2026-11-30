@@ -42,4 +42,9 @@ class ReportsApiTest extends ReportsApiScenarios {
     protected int countSecurityEvents(String type) {
         return (int) memoryLog.findNewestFirst(100_000).stream().filter(e -> e.type().name().equals(type)).count();
     }
+
+    @Override
+    protected int countServerEvents(String type) {
+        return (int) memoryEvents.all().stream().filter(e -> e.type().name().equals(type)).count();
+    }
 }

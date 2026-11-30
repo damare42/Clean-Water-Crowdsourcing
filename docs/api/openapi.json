@@ -1012,7 +1012,7 @@
           },
           "metric" : {
             "type" : "string",
-            "enum" : [ "Virus PPM", "Contaminant PPM" ]
+            "enum" : [ "Virus", "Contaminant" ]
           },
           "months" : {
             "type" : "array",

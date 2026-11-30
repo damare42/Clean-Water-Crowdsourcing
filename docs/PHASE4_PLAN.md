@@ -477,6 +477,16 @@ two path changes:
 - **EXPLAIN on 50,000 rows:** both the bounding-box lists and the history pre-filter use the
   `(latitude, longitude)` index; the planner prefers it to `(reported_at, latitude, longitude)`
   for small boxes.
+- **Review follow-ups (P4.2d):**
+  - Enums are written by constant name (`metric: "Virus"`), so a response value can be sent back
+    as it is.
+  - Permission denials are still refused every time. They are recorded once per account,
+    permission and minute, plus one `RATE_LIMITED` row for the rest, so a loop of forbidden
+    requests cannot fill the security log.
+  - `after` and `{number}` take the whole int range; a larger value is 400.
+- **Later optimisation:** the history loads the year's candidates inside the bounding box into
+  memory before the exact check. That is fine at this scale; stream the rows (or aggregate per
+  month in SQL after a distance pre-check) if a year's candidates grow large.
 
 **Work**
 - Flyway V2: report tables and indexes.

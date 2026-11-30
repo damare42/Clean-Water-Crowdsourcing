@@ -76,6 +76,9 @@ abstract class ReportsApiScenarios {
     /** @return how many security log events of this core type there are */
     protected abstract int countSecurityEvents(String type);
 
+    /** @return how many server events (e.g. RATE_LIMITED) of this type there are */
+    protected abstract int countServerEvents(String type);
+
     @BeforeEach
     void startClean() {
         resetStorage();
@@ -147,8 +150,16 @@ abstract class ReportsApiScenarios {
         expected.put("GET /api/v1/purity-reports/1", List.of(401, 401, 403, 200, 200, 403));
         expected.put("GET " + HISTORY, List.of(401, 401, 403, 403, 200, 403));
 
+        Map<String, String> permissions = Map.of(
+                "POST /api/v1/source-reports", "SUBMIT_SOURCE_REPORT",
+                "GET /api/v1/source-reports", "VIEW_SOURCE_REPORTS",
+                "GET /api/v1/source-reports/1", "VIEW_SOURCE_REPORTS",
+                "POST /api/v1/purity-reports", "SUBMIT_PURITY_REPORT",
+                "GET /api/v1/purity-reports", "VIEW_PURITY_REPORTS",
+                "GET /api/v1/purity-reports/1", "VIEW_PURITY_REPORTS",
+                "GET " + HISTORY, "VIEW_PURITY_HISTORY");
         int deniedBefore = countSecurityEvents("PERMISSION_DENIED");
-        int expectedDenials = 0;
+        Set<String> deniedPairs = new HashSet<>();
         for (Map.Entry<String, List<Integer>> endpoint : expected.entrySet()) {
             String method = endpoint.getKey().substring(0, endpoint.getKey().indexOf(' '));
             String path = endpoint.getKey().substring(method.length() + 1);
@@ -163,12 +174,90 @@ abstract class ReportsApiScenarios {
                     assertEquals("application/problem+json", r.header("Content-Type").orElse(""));
                 }
                 if (want == 403) {
-                    expectedDenials++;
+                    deniedPairs.add(client.getKey() + "|" + permissions.get(endpoint.getKey()));
                 }
             }
         }
-        assertEquals(expectedDenials, countSecurityEvents("PERMISSION_DENIED") - deniedBefore,
-                "every denial is in the security log");
+        assertEquals(deniedPairs.size(), countSecurityEvents("PERMISSION_DENIED") - deniedBefore,
+                "the first denial of each permission for each account is in the security log");
+    }
+
+    @Test
+    void repeatedDenialsAreRefusedButRecordedOnlyOncePerMinute() {
+        ApiClient user = signedIn("user", AccountType.User);
+        int denied = countSecurityEvents("PERMISSION_DENIED");
+        int limited = countServerEvents("RATE_LIMITED");
+        for (int i = 0; i < 100; i++) {
+            Response r = user.get(i % 2 == 0 ? "/api/v1/purity-reports" : "/api/v1/purity-reports/1");
+            assertEquals(403, r.status(), "request " + i);
+        }
+        assertEquals(denied + 1, countSecurityEvents("PERMISSION_DENIED"), "one row for 100 denials");
+        assertEquals(limited + 1, countServerEvents("RATE_LIMITED"), "plus one row saying the rest were not");
+
+        assertEquals(403, user.get(HISTORY).status());
+        assertEquals(denied + 2, countSecurityEvents("PERMISSION_DENIED"), "another permission is recorded");
+        assertEquals(403, signedIn("other", AccountType.User).get("/api/v1/purity-reports").status());
+        assertEquals(denied + 3, countSecurityEvents("PERMISSION_DENIED"), "another account is recorded");
+
+        clock.advance(Duration.ofMinutes(1));
+        assertEquals(403, user.get("/api/v1/purity-reports").status());
+        assertEquals(denied + 4, countSecurityEvents("PERMISSION_DENIED"), "recorded again after a minute");
+        assertEquals(403, user.post("/api/v1/purity-reports", purity(1, 2, 3, 4)).status());
+        assertEquals(403, user.post("/api/v1/purity-reports", purity(1, 2, 3, 4)).status());
+        assertEquals(denied + 5, countSecurityEvents("PERMISSION_DENIED"), "creations too");
+    }
+
+    @Test
+    void enumValuesInResponsesAreTheNamesRequestsTake() {
+        ApiClient manager = signedIn("manny", AccountType.Manager);
+        JsonNode source = manager.post("/api/v1/source-reports", json("latitude", 1, "longitude", 2,
+                "waterType", "Oasis", "waterCondition", "Waste")).json();
+        assertEquals("Oasis", source.path("waterType").asString());
+        assertEquals("Waste", source.path("waterCondition").asString());
+        JsonNode purity = manager.post("/api/v1/purity-reports", json("latitude", 1, "longitude", 2,
+                "overallCondition", "Unsafe", "virusPpm", 5, "contaminantPpm", 6)).json();
+        assertEquals("Unsafe", purity.path("overallCondition").asString());
+
+        // Send every enum value of the responses back as it was received.
+        assertEquals(201, manager.post("/api/v1/source-reports", json("latitude", 1, "longitude", 2,
+                "waterType", source.path("waterType").asString(),
+                "waterCondition", source.path("waterCondition").asString())).status());
+        assertEquals(201, manager.post("/api/v1/purity-reports", json("latitude", 1, "longitude", 2,
+                "overallCondition", purity.path("overallCondition").asString(), "virusPpm", 5,
+                "contaminantPpm", 6)).status());
+        for (PurityMetric metric : PurityMetric.values()) {
+            JsonNode history = manager.get("/api/v1/purity-history?lat=1&lon=2&radiusKm=10&year=2026&metric="
+                    + metric.name()).json();
+            assertEquals(metric.name(), history.path("metric").asString(), "not the label " + metric);
+            Response again = manager.get("/api/v1/purity-history?lat=1&lon=2&radiusKm=10&year=2026&metric="
+                    + history.path("metric").asString());
+            assertEquals(200, again.status(), again::toString);
+            assertEquals(2, again.json().path("count").asInt());
+        }
+        JsonNode me = manager.get("/api/v1/auth/me").json();
+        assertEquals("Manager", me.path("accountType").asString());
+        assertEquals("VIEW_PURITY_HISTORY", me.path("permissions").get(4).asString());
+    }
+
+    @Test
+    void numbersUseTheWholeIntegerRange() {
+        ApiClient user = signedIn("user", AccountType.User);
+        assertEquals(201, user.post("/api/v1/source-reports", source(1, 2)).status());
+        Response last = user.get("/api/v1/source-reports?after=2147483647");
+        assertEquals(200, last.status(), last::toString);
+        assertEquals(0, last.json().path("items").size());
+        assertEquals(List.of(1), numbers(user.get("/api/v1/source-reports?after=0000000000")));
+        assertEquals(404, user.get("/api/v1/source-reports/2147483647").status());
+        assertEquals(404, user.get("/api/v1/source-reports/1234567890").status(), "ten digits are a number");
+        for (String tooBig : List.of("2147483648", "99999999999", "18446744073709551616")) {
+            Response r = user.get("/api/v1/source-reports?after=" + tooBig);
+            assertEquals(400, r.status(), tooBig + " " + r);
+            assertEquals("after must be a report number from 0 to 2147483647", r.detail());
+            Response n = user.get("/api/v1/source-reports/" + tooBig);
+            assertEquals(400, n.status(), tooBig + " " + n);
+            assertEquals("Report numbers go up to 2147483647", n.detail());
+        }
+        assertEquals(400, user.get("/api/v1/source-reports?limit=2147483648").status());
     }
 
     // 2. History parity with the core computation
