@@ -260,6 +260,37 @@ abstract class ReportsApiScenarios {
         assertEquals(400, user.get("/api/v1/source-reports?limit=2147483648").status());
     }
 
+    @Test
+    void enumValuesMustBeExactlyTheConstantName() {
+        ApiClient manager = signedIn("manny", AccountType.Manager);
+        List<String> padded = List.of("Lake ", " Lake", "Lake\n", "Lake\t", "\tLake", "lake", "LAKE", "Lake\u00a0");
+        for (String value : padded) {
+            Response r = manager.post("/api/v1/source-reports", json("latitude", 1, "longitude", 2,
+                    "waterType", value, "waterCondition", "Clear"));
+            assertEquals(400, r.status(), "waterType '" + value + "' " + r);
+            Response c = manager.post("/api/v1/source-reports", json("latitude", 1, "longitude", 2,
+                    "waterType", "Lake", "waterCondition", value.replace("Lake", "Clear").replace("lake", "clear")
+                            .replace("LAKE", "CLEAR")));
+            assertEquals(400, c.status(), "waterCondition " + c);
+            String condition = value.replace("Lake", "Safe").replace("lake", "safe").replace("LAKE", "SAFE");
+            Response p = manager.post("/api/v1/purity-reports", json("latitude", 1, "longitude", 2,
+                    "overallCondition", condition, "virusPpm", 1, "contaminantPpm", 1));
+            assertEquals(400, p.status(), "overallCondition '" + condition + "' " + p);
+        }
+        assertEquals(0, manager.get("/api/v1/source-reports").json().path("items").size(), "nothing was stored");
+        assertEquals(0, manager.get("/api/v1/purity-reports").json().path("items").size());
+        assertEquals(201, manager.post("/api/v1/source-reports", json("latitude", 1, "longitude", 2,
+                "waterType", "Lake", "waterCondition", "Clear")).status(), "the exact names still work");
+        assertEquals(201, manager.post("/api/v1/purity-reports", json("latitude", 1, "longitude", 2,
+                "overallCondition", "Safe", "virusPpm", 1, "contaminantPpm", 1)).status());
+        for (String type : List.of("User ", " Worker", "Manager\n", "User\t")) {
+            Response r = desktop().post("/api/v1/auth/register", json("username", "pad" + type.strip(),
+                    "accountType", type, "firstName", "Al", "lastName", "Ice", "email", "a@example.org",
+                    "password", PASSWORD));
+            assertEquals(400, r.status(), "accountType '" + type + "' " + r);
+        }
+    }
+
     // 2. History parity with the core computation
 
     @Test
