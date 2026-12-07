@@ -38,6 +38,16 @@ public class JdbcPersistenceConfiguration {
     }
 
     @Bean
+    JdbcSourceReportRepository sourceReportRepository(JdbcClient jdbc, PlatformTransactionManager txManager) {
+        return new JdbcSourceReportRepository(jdbc, new TransactionTemplate(txManager));
+    }
+
+    @Bean
+    JdbcPurityReportRepository purityReportRepository(JdbcClient jdbc, PlatformTransactionManager txManager) {
+        return new JdbcPurityReportRepository(jdbc, new TransactionTemplate(txManager));
+    }
+
+    @Bean
     JdbcSettingsRepository settingsRepository(JdbcClient jdbc) {
         return new JdbcSettingsRepository(jdbc);
     }

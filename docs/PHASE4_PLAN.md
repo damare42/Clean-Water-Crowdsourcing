@@ -63,11 +63,15 @@ Rejected alternatives are summarised in Appendix A.
 ```
 pom.xml            parent (packaging pom): versions, pluginManagement, enforcer, modules
 cwc-core/          plain Java: domain, validation, permissions, services, repository interfaces,
-                   in-memory repositories, security (hashing, lockout). No JavaFX, no JDBC driver.
+                   in-memory repositories, security (hashing, lockout), BoundingBox. No JavaFX,
+                   no JDBC driver; the compiler allows only the java.base and java.logging modules.
 cwc-desktop/       JavaFX app, SQLite repositories (local mode), approximate location (model.geo),
                    map JSON (model.map), resources (FXML, CSS, web/map, geo table)
-cwc-server/        (P4.1+) Spring Boot: REST API, security, Postgres repositories, Flyway, CLI
-                   commands; later (P4.7) the web client pages and static assets
+cwc-server/        (P4.1+) Spring Boot, package server.*: auth (sessions, password change), web
+                   (controllers, filters, headers, errors, rate limits), reports (ReportsService,
+                   DenialThrottle), persistence (Postgres repositories over JdbcClient), cli
+                   (create-admin), config; Flyway migrations in db/migration (V1 accounts and
+                   sessions, V2 reports); later (P4.7) the web client pages and static assets
 deploy/            (P4.6) Dockerfile, compose.yaml, Caddyfile, render.yaml, fly.toml examples, backup.sh
 ```
 
@@ -106,31 +110,49 @@ deploy/            (P4.6) Dockerfile, compose.yaml, Caddyfile, render.yaml, fly.
 - `ip inet`
 - `user_agent`
 
-**`login_failures`** `(username_key, occurred_at)`; pruned daily.
+**`login_failures`** `(username_key, occurred_at)`
+- Failed logins of the last day, written in the same transaction as their `security_log`
+  row. The lockout counts failures from here.
+- Pruned daily, together with expired sessions.
 
-**`source_reports`**
-- `number bigint GENERATED ALWAYS AS IDENTITY PK`
-- `reporter_id uuid NULL` FK
-- `reporter_name` (snapshot)
-- `reported_at timestamptz default now()` (server clock)
-- `latitude`, `longitude` double precision, with the same CHECK ranges as SQLite
-- `water_type`, `water_condition` CHECKs
-- indexes `(latitude, longitude)` and `(reported_at)`
+**`source_reports`** (V2)
+- `number integer PK CHECK (number > 0)`. This is the stable id.
+  - It is **not** an identity column: a new report gets the highest number + 1 under a
+    transaction-scoped `pg_advisory_xact_lock`, one lock per kind.
+  - So numbers start at 1 per kind, as on the desktop and in the core repository contract,
+    and have no gaps.
+  - They also become visible in number order, so keyset paging by `after` never skips a
+    report whose transaction commits late. An identity column would leave gaps on rollback,
+    and could commit out of order.
+- `reporter_id uuid NULL` FK to `accounts`. Deletes are soft, so a deleted account's id
+  stays on its old reports.
+- `reporter_name`: the username when the report was filed.
+- `reported_at timestamptz`: the server clock.
+- `latitude`, `longitude` double precision, with the same CHECK ranges as SQLite.
+- `water_type`, `water_condition`: CHECKs with the exact enum names.
+- Indexes `(latitude, longitude)`, `(reported_at)` and `(reporter_id)`.
 
-**`purity_reports`**
-- the same pattern, plus `overall_condition` and the PPM CHECKs
-- index `(reported_at, latitude, longitude)`
+**`purity_reports`** (V2)
+- The same pattern, numbered separately, plus `overall_condition` and the PPM CHECKs
+  (0 to 1,000,000).
+- Indexes `(latitude, longitude)`, `(reported_at, latitude, longitude)` and `(reporter_id)`.
 
 **`security_log`**
 - `id bigint identity`
-- `occurred_at timestamptz default now()`
-- `event_type` CHECK (existing types plus `SESSION_REVOKED`, `RATE_LIMITED`, `IMPORTED`)
+- `occurred_at timestamptz` (the server clock)
+- `event_type` CHECK: the core types plus `PASSWORD_CHANGED`, `SESSION_REVOKED`,
+  `RATE_LIMITED` and `IMPORTED`.
 - `actor_id`, `actor_name`, `subject_id`, `subject_name`
 - `ip inet`
 - `detail`
-- **Append-only triggers.** DELETE is allowed only when `current_setting('cwc.retention_job', true) = 'on'`; only the nightly retention job sets it. Default retention is 365 days.
+- **Append-only triggers** on UPDATE, DELETE and TRUNCATE. DELETE and TRUNCATE are allowed
+  only when `current_setting('cwc.retention_job', true) = 'on'`, which only the nightly
+  retention job (P4.4) sets. Default retention is 365 days.
+- The triggers stop accidents, not the owning database role. Separating the roles is required
+  work in P4.6.
 
-Also **`app_settings`** (key/value) and **`imports`** (file SHA-256, time, summary).
+Also **`app_settings`** (key/value, V1). **`imports`** (file SHA-256, time, summary) comes
+with P4.5.
 
 ### 3.4 Security model
 
@@ -138,35 +160,62 @@ Also **`app_settings`** (key/value) and **`imports`** (file SHA-256, time, summa
 
 | Client | Transport | Idle expiry | Absolute expiry |
 |---|---|---|---|
-| Web | cookie `__Host-cwc_session` (HttpOnly, Secure, SameSite=Lax) plus Spring Security CSRF (`X-CSRF-TOKEN`) | 30 min | 12 h |
+| Web | cookie `__Host-cwc_session` (HttpOnly, Secure, SameSite=Lax) plus a CSRF token in the `X-CSRF-TOKEN` header (never a URL or form parameter) | 30 min | 12 h |
 | Desktop | `Authorization: Bearer` (no cookie, no CSRF); token in memory only | 14 days | 30 days |
 
-- **Revocation:** ban, delete, password change, admin "sign out everywhere" and logout delete the account's sessions in the same transaction.
+- A request is a desktop request if it has an `Authorization` header or `X-CWC-Client: desktop`.
+  Cookies never authenticate desktop requests, and a web token is not accepted as Bearer (nor
+  the reverse).
+- **Revocation:** logout, ban, delete, password change (the other sessions) and admin "sign out
+  everywhere" (P4.4) delete the account's sessions. Ban and delete do it in the same SQL
+  statement; a password change in the same transaction.
 - The role and account are re-read from the database on every request.
 
 **Throttling**
-- Per-account lockout: 5 failures in 15 minutes locks for 15 minutes (the existing `LockoutPolicy`, persisted).
-- Per-IP limits (bucket4j, in memory):
-  - login: 10/min;
-  - register: 5/h;
-  - report creation: 30/min per account.
-- Over a limit: 429 with `Retry-After`.
-- The client IP is taken from `X-Forwarded-For` only when the request comes from a configured trusted proxy.
+- **Per-account lockout:** 5 failures in 15 minutes lock for 15 minutes (the existing
+  `LockoutPolicy`, worked out from the security log). A wrong current password on
+  `/auth/password` counts as a failure.
+- **Limits in memory** (bucket4j):
+  - login and password change: 10/min per client address;
+  - register: 5/h per client address;
+  - report creation: 30/min per account;
+  - IPv6 addresses count by their /64.
+- Over a limit: 429 with `Retry-After`. The first refusal of an episode is a `RATE_LIMITED`
+  event.
+- The client IP is taken from `X-Forwarded-For` only when the request comes from a configured
+  trusted proxy (`CWC_TRUSTED_PROXIES`). Spring Boot's own forwarded-header handling is off
+  (`server.forward-headers-strategy=none`), also on detected cloud platforms.
 
-**Authorization:** reuse `Permission`/`AccountType` and `AccessControl`. A denial returns 403 and writes a `PERMISSION_DENIED` event with the IP.
+**Authorization:** reuse `Permission`/`AccountType` and `AccessControl`.
+- Anonymous and banned requests get 401 (a banned account has no sessions).
+- A denial gets 403 and writes a `PERMISSION_DENIED` event with the IP.
+- On the report endpoints, a denial is recorded once per account, permission and minute; the
+  first suppressed one adds one `RATE_LIMITED` row (`server.reports.DenialThrottle`).
 
 **Validation**
-- Reuse core `Validation` and `GeoPoint`.
-- Request bodies are limited to 16 KB; unknown JSON fields are rejected; enums must match the exact constant name.
-- Errors use RFC 9457 `application/problem+json`.
+- Reuse core `Validation`, `GeoPoint` and `BoundingBox`.
+- Request bodies are limited to 16 KB by the first servlet filter, which reads at most that
+  much of any body. Form bodies are never parsed.
+- JSON is strict:
+  - unknown and duplicate fields are rejected;
+  - numbers or booleans where text is expected are rejected, and so is text where a number is
+    expected;
+  - enums must be exactly the constant's name: same case, no surrounding whitespace, no
+    numbers. Enums are also written by name.
+- Text fields: at most 200 characters, with no control characters and no U+2028/U+2029.
+- Errors use RFC 9457 `application/problem+json`. A 404 does not echo the path.
 
-**Web headers** (P4.1 sets them for the API; P4.7 relies on them)
+**Web headers** (P4.1 sets them for every response, including errors, firewall rejections and
+the 413 of the body limit; P4.7 relies on them)
 - **Strict CSP:** `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://<tile-host>; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'`
-- HSTS in production; `nosniff`; `Referrer-Policy: same-origin`; `Permissions-Policy: geolocation=(self), camera=(), microphone=()`
+- **HSTS** on every response while secure cookies are on (production runs behind a TLS proxy).
+- `nosniff`; `Referrer-Policy: same-origin`; `X-Frame-Options: DENY`; `Permissions-Policy: geolocation=(self), camera=(), microphone=()`; `Cache-Control: no-store`
 
-**Admin bootstrap** (server-side): `java -jar cwc-server.jar create-admin --id <id>`.
-- The password comes from stdin or `CWC_ADMIN_PASSWORD_FILE`.
-- It works only while no admin exists, and never echoes or logs the password.
+**Admin bootstrap** (server-side): `java -jar cwc-server.jar create-admin --id <id> --email <address> [--first-name <name>] [--last-name <name>]`.
+- The password comes from `CWC_ADMIN_PASSWORD_FILE`, or from stdin: asked twice without echo
+  on a terminal, otherwise the first line.
+- It works only while no admin exists; exit codes are 0 created, 1 refused, 2 usage.
+- It never echoes or logs the password.
 
 **Secrets:** only in environment variables or files; never committed; never logged (no passwords, tokens or request bodies).
 
@@ -176,34 +225,53 @@ Also **`app_settings`** (key/value) and **`imports`** (file SHA-256, time, summa
 
 ### 3.5 API (`/api/v1`, JSON)
 
+**The authoritative contract is the generated [`docs/api/openapi.json`](api/openapi.json).**
+The tables below summarise it, and the build fails if the document is out of date. Field names
+are exact, and enum values are the core constant names (`User`, `Well`, `Potable`, `Safe`,
+`Virus`, ...).
+
 **Auth**
 
-| Method | Path | Notes |
+| Method | Path | Body → response |
 |---|---|---|
-| POST | `/auth/register` | Admin type is never accepted. Returns 201 with the account; the session is a cookie for web, or `{token}` when the client sends `X-CWC-Client: desktop`. |
-| POST | `/auth/login` | 200, or 401 with today's generic message (lockout message included), or 429. |
-| POST | `/auth/logout` | 204 |
-| GET | `/auth/me` | id, username, type, permissions, profile fields |
-| POST | `/auth/password` | revokes the other sessions |
-| GET | `/auth/csrf` | web only |
+| POST | `/auth/register` | `{username, accountType: User\|Worker\|Manager, firstName, lastName, email, password}` → 201 `{account, expiresAt}`. Desktop clients (`X-CWC-Client: desktop`) also get `token`; web clients get the cookie instead. Admin is never accepted (400); a taken username is 409. |
+| POST | `/auth/login` | `{username, password}` → 200 `{account, expiresAt[, token]}`. Otherwise 401 with the core's message (generic "Invalid log in. Please try again", banned, or the lockout message), or 429. |
+| POST | `/auth/logout` | → 204 |
+| GET | `/auth/me` | → `account`: `{id, username, accountType, permissions[], firstName, lastName, email, phone, address}` |
+| POST | `/auth/password` | `{currentPassword, newPassword}` → 204; signs out the account's other sessions. A wrong current password is 400 and counts towards the lockout. |
+| GET | `/auth/csrf` | → `{headerName, token}`; web clients fetch a new one after logging in or out. |
 
 **Profile**
 
-| Method | Path | Notes |
+| Method | Path | Body → response |
 |---|---|---|
-| PATCH | `/me` | profile fields only |
+| PATCH | `/me` | `{firstName?, lastName?, email?, phone?, address?}` (a missing field keeps its value) → `account` |
 
-**Reports and history**
+**Reports and history** (permissions as in the core matrix: see the README's "Roles and permissions")
 
-| Method | Path | Notes |
+| Method | Path | Body or query → response |
 |---|---|---|
-| GET / POST | `/source-reports` | `?bbox=minLat,minLon,maxLat,maxLon&after=<number>&limit≤500` (keyset paging) |
-| GET | `/source-reports/{number}` | |
-| GET / POST | `/purity-reports` | same query parameters |
-| GET | `/purity-reports/{number}` | |
-| GET | `/purity-history` | `?lat&lon&radiusKm&year&metric=VIRUS\|CONTAMINANT&zone=<IANA id>`. Returns `{count, months:[{month, average, reports}]}`. |
+| POST | `/source-reports` | `{latitude, longitude, waterType, waterCondition}` → 201 + `Location`, report |
+| GET | `/source-reports` | `?bbox=minLat,minLon,maxLat,maxLon&after=<number>&limit=<1..500, default 100>` → `{items: [report], nextAfter}` |
+| GET | `/source-reports/{number}` | → report, or 404 |
+| POST | `/purity-reports` | `{latitude, longitude, overallCondition, virusPpm, contaminantPpm}` → 201 + `Location`, report |
+| GET | `/purity-reports` | same query parameters as source reports → `{items, nextAfter}` |
+| GET | `/purity-reports/{number}` | → report, or 404 |
+| GET | `/purity-history` | `?lat&lon&radiusKm&year&metric=Virus\|Contaminant&zone=<time zone id, default UTC>` → `{latitude, longitude, radiusKm, year, metric, zone, count, months: [{month: 1..12, average, reports}]}` |
 
-**Admin** (`MANAGE_USERS`)
+- **Reports** carry `number`, `reporter` (the username when filed), `reporterId` (the account
+  id, kept after the account is deleted; null if unknown) and `reportedAt` (the server clock),
+  plus the coordinates and the kind's own fields: `waterType`, `waterCondition` for source
+  reports; `overallCondition`, `virusPpm`, `contaminantPpm` for purity reports.
+- **Lists** are ascending by number. `nextAfter` is the `after` for the next page and null on
+  the last page. A `bbox` with minLon > maxLon crosses the 180th meridian. `after` and
+  `{number}` take the whole int range; larger values are 400.
+- **History:** the same numbers as the desktop chart: reports within `radiusKm` (great-circle
+  distance) of the location, filed in `year`, averaged per calendar month of `zone`. Months
+  without reports are left out, and `count` is the total of `reports`. The database first
+  narrows the year's reports to `BoundingBox.around(center, radiusKm)`.
+
+**Admin** (`MANAGE_USERS`; planned for P4.4, not built yet)
 
 | Method | Path | Notes |
 |---|---|---|
@@ -215,18 +283,23 @@ Also **`app_settings`** (key/value) and **`imports`** (file SHA-256, time, summa
 | GET | `/admin/security-log` | `?before=<id>&limit≤200` (newest first, keyset) |
 
 **Ops**
-- `/actuator/health/liveness`, `/actuator/health/readiness`.
-- `openapi.json` is generated and committed under `docs/api/`. CI fails if it changes without being committed.
+- `/actuator/health/liveness`, and `/actuator/health/readiness`, which is DOWN while the
+  database does not answer.
+- `/v3/api-docs` is off unless `CWC_OPENAPI_ENABLED=true`. The document is generated by a
+  test into `docs/api/openapi.json`, and CI fails if it changes without being committed.
 
 ### 3.6 Testing strategy
 
 - **Existing tests** (656 before P4.0): they keep their names and move with their classes. P4.0 proves this by comparing the set of surefire test-case names (`class#method`) before and after the split.
 - **Default `./mvnw verify` stays hermetic:**
   - core and desktop unit tests;
-  - server MockMvc slice tests;
-  - security configuration tests (CSRF, headers, 401/403);
-  - rate limits with a fake clock.
-- **Integration tests** (Maven failsafe, profile `-Pit`) run against real PostgreSQL 16. A JUnit extension picks the database in this order:
+  - the whole server over real HTTP on a random port, with in-memory repositories (test sources,
+    `server.support`) instead of PostgreSQL;
+  - the same scenario classes (`AuthApiScenarios`, `ReportsApiScenarios`) also run against
+    PostgreSQL as `*IT`;
+  - security tests (CSRF, headers, 401/403, body limit, forwarded headers);
+  - rate limits and lockout with a fake clock.
+- **Integration tests** (Maven failsafe, profile `-Pit`) run against real PostgreSQL 16. The test helper `server.support.TestDatabase` picks the database in this order:
   1. `CWC_TEST_DB_URL`;
   2. Testcontainers, if a Docker daemon exists;
   3. otherwise a clear failure.
@@ -458,6 +531,35 @@ two path changes:
 12. `cwc-core` can only use the `java.base` and `java.logging` JDK modules (compiler `--limit-modules` or a test that scans its imports), so the server never depends on desktop or JDBC code through core.
 
 ### P4.2 — Reports and history API
+
+**Status: done** (commits P4.2a–P4.2c). Notes on how it was built:
+- **Report numbers** are `integer` primary keys, not identity columns. As on the desktop and in
+  the core repository contract, a new report gets the highest number + 1, under a transaction
+  advisory lock per kind. Numbers therefore have no gaps and become visible in number order,
+  so keyset paging (`after`) never skips a report that commits late.
+- **Pre-filter:** the bounding box comes from the new core `model.BoundingBox`. `around()` is
+  open in longitude when a pole is inside the circle and wraps at the 180th meridian. The exact
+  filter is the core's `PurityReportService.monthlyAverages`.
+- **API details:**
+  - `metric` takes the core enum names, `Virus` or `Contaminant`.
+  - The history response is `{latitude, longitude, radiusKm, year, metric, zone, count,
+    months: [{month 1–12, average, reports}]}`, with `zone` defaulting to UTC.
+  - Lists answer `{items, nextAfter}`.
+  - Reports include `reporterId` next to the `reporter` name snapshot.
+- **Limit:** new reports are limited to 30 per minute per account, as §3.4 says.
+- **EXPLAIN on 50,000 rows:** both the bounding-box lists and the history pre-filter use the
+  `(latitude, longitude)` index; the planner prefers it to `(reported_at, latitude, longitude)`
+  for small boxes.
+- **Review follow-ups (P4.2d):**
+  - Enums are written by constant name (`metric: "Virus"`), so a response value can be sent back
+    as it is.
+  - Permission denials are still refused every time. They are recorded once per account,
+    permission and minute, plus one `RATE_LIMITED` row for the rest, so a loop of forbidden
+    requests cannot fill the security log.
+  - `after` and `{number}` take the whole int range; a larger value is 400.
+- **Later optimisation:** the history loads the year's candidates inside the bounding box into
+  memory before the exact check. That is fine at this scale; stream the rows (or aggregate per
+  month in SQL after a distance pre-check) if a year's candidates grow large.
 
 **Work**
 - Flyway V2: report tables and indexes.

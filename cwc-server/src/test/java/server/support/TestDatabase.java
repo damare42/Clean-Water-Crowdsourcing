@@ -94,7 +94,8 @@ public final class TestDatabase {
         try (Connection c = dataSource().getConnection(); Statement s = c.createStatement()) {
             c.setAutoCommit(false);
             s.execute("set local cwc.retention_job = 'on'");
-            s.execute("truncate sessions, login_failures, app_settings, security_log, accounts");
+            s.execute("truncate source_reports, purity_reports, sessions, login_failures, app_settings, security_log,"
+                    + " accounts");
             c.commit();
         } catch (SQLException e) {
             throw new IllegalStateException("Could not empty the test database", e);
