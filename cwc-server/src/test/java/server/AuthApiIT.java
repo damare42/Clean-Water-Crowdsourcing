@@ -34,7 +34,8 @@ import static server.support.ApiClient.json;
 class AuthApiIT extends AuthApiScenarios {
 
     private static final List<String> TABLES =
-            List.of("accounts", "sessions", "login_failures", "security_log", "app_settings");
+            List.of("accounts", "sessions", "revoked_sessions", "login_failures", "security_log", "app_settings",
+                    "source_reports", "purity_reports");
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
@@ -68,8 +69,20 @@ class AuthApiIT extends AuthApiScenarios {
                     .param("pattern", "%" + token + "%").query(Integer.class).single();
             assertEquals(0, found, "the raw token is in " + table);
         }
-        assertEquals(1, db().sql("select count(*) from sessions where token_hash = sha256(convert_to(:t, 'UTF8'))")
+        assertEquals(1, db().sql("select (select count(*) from sessions where token_hash = sha256(convert_to(:t, 'UTF8')))"
+                        + " + (select count(*) from revoked_sessions where token_hash = sha256(convert_to(:t, 'UTF8')))")
                 .param("t", token).query(Integer.class).single(), "the stored value is SHA-256 of the token");
+    }
+
+    @Test
+    void revokedTokensAreKeptOnlyAsHashes() {
+        ApiClient alice = desktop();
+        registerDesktop(alice, "alice");
+        accountService.setBanned(admin(), "alice", true);
+        assertEquals(1, db().sql("select count(*) from revoked_sessions where reason = 'banned'"
+                        + " and token_hash = sha256(convert_to(:t, 'UTF8'))")
+                .param("t", alice.token()).query(Integer.class).single());
+        assertRawTokenNotStored(alice.token());
     }
 
     @Test

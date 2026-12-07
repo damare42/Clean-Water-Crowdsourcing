@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import server.persistence.Revocation;
 import server.persistence.ServerAccountRepository;
 import server.persistence.ServerEventLog;
 import server.persistence.ServerEventType;
@@ -81,7 +82,8 @@ public class PasswordChangeService {
             if (!accounts.updatePasswordHash(accountId, newHash)) {
                 throw new IllegalStateException("The account disappeared during the password change");
             }
-            int count = sessions.deleteOthersForAccount(accountId, session.sessionId());
+            int count = sessions.revokeOthersForAccount(accountId, session.sessionId(),
+                    Revocation.PASSWORD_CHANGED, clock.instant());
             events.record(ServerEventType.PASSWORD_CHANGED, id, id,
                     count + (count == 1 ? " other session" : " other sessions") + " signed out");
             return count;

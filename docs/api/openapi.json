@@ -130,7 +130,7 @@
                 }
               }
             },
-            "description" : "Not logged in"
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
           },
           "403" : {
             "content" : {
@@ -169,7 +169,7 @@
                 }
               }
             },
-            "description" : "Not logged in"
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
           }
         },
         "summary" : "The signed-in account",
@@ -212,7 +212,7 @@
                 }
               }
             },
-            "description" : "Not logged in"
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
           },
           "403" : {
             "content" : {
@@ -348,7 +348,7 @@
                 }
               }
             },
-            "description" : "Not logged in"
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
           },
           "403" : {
             "content" : {
@@ -447,7 +447,7 @@
                 }
               }
             },
-            "description" : "Not logged in"
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
           },
           "403" : {
             "content" : {
@@ -522,7 +522,7 @@
                 }
               }
             },
-            "description" : "Not logged in"
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
           },
           "403" : {
             "content" : {
@@ -580,7 +580,7 @@
                 }
               }
             },
-            "description" : "Not logged in"
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
           },
           "403" : {
             "content" : {
@@ -638,7 +638,7 @@
                 }
               }
             },
-            "description" : "Not logged in"
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
           },
           "403" : {
             "content" : {
@@ -723,7 +723,7 @@
                 }
               }
             },
-            "description" : "Not logged in"
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
           },
           "403" : {
             "content" : {
@@ -781,7 +781,7 @@
                 }
               }
             },
-            "description" : "Not logged in"
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
           },
           "403" : {
             "content" : {
@@ -838,7 +838,7 @@
                 }
               }
             },
-            "description" : "Not logged in"
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
           },
           "404" : {
             "content" : {
@@ -959,6 +959,11 @@
           },
           "instance" : {
             "type" : "string"
+          },
+          "reason" : {
+            "type" : "string",
+            "description" : "401 only: why the server ended the session of this token",
+            "enum" : [ "banned", "deleted", "password_changed", "signed_out" ]
           },
           "status" : {
             "type" : "integer",

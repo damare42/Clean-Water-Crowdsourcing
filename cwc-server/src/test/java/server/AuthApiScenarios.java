@@ -142,7 +142,10 @@ abstract class AuthApiScenarios {
         assertNotEquals(first.token(), second.token());
 
         assertEquals(204, second.post("/api/v1/auth/logout", null).status());
-        assertEquals(401, second.get("/api/v1/auth/me").status(), "logged-out token");
+        Response loggedOut = second.get("/api/v1/auth/me");
+        assertEquals(401, loggedOut.status(), "logged-out token");
+        assertEquals("You need to log in", loggedOut.detail());
+        assertTrue(loggedOut.json().path("reason").isMissingNode(), "no reason for an ordinary logout");
         assertEquals(401, second.post("/api/v1/auth/logout", null).status());
         assertEquals(200, first.get("/api/v1/auth/me").status(), "other sessions stay");
     }
@@ -283,7 +286,10 @@ abstract class AuthApiScenarios {
                 json("currentPassword", PASSWORD, "newPassword", "Better456"));
         assertEquals(204, changed.status(), changed::toString);
         assertEquals(200, a.get("/api/v1/auth/me").status(), "this session stays");
-        assertEquals(401, b.get("/api/v1/auth/me").status(), "other desktop session revoked");
+        Response revoked = b.get("/api/v1/auth/me");
+        assertEquals(401, revoked.status(), "other desktop session revoked");
+        assertEquals("The password was changed. Please sign in again with the new password.", revoked.detail());
+        assertEquals("password_changed", revoked.json().path("reason").asString());
         assertEquals(401, web.get("/api/v1/auth/me").status(), "web session revoked");
         UUID id = accounts.findUuid("alice").orElseThrow();
         assertEquals(1, sessions.countForAccount(id));
@@ -306,11 +312,17 @@ abstract class AuthApiScenarios {
         accountService.setBanned(admin(), "alice", true);
 
         assertEquals(0, sessions.countForAccount(id), "ban deletes the sessions");
-        assertEquals(401, alice.get("/api/v1/auth/me").status());
+        Response refused = alice.get("/api/v1/auth/me");
+        assertEquals(401, refused.status());
+        assertEquals(LoginResult.MSG_BANNED, refused.detail(), "the revoked token is told why");
+        assertEquals("banned", refused.json().path("reason").asString());
         assertEquals(401, again.get("/api/v1/auth/me").status());
         assertEquals(LoginResult.MSG_BANNED, login(desktop(), "alice", PASSWORD).detail());
 
         accountService.setBanned(admin(), "alice", false);
+        Response afterUnban = alice.get("/api/v1/auth/me");
+        assertEquals(401, afterUnban.status(), "an old token stays invalid after the ban is lifted");
+        assertEquals("You need to log in", afterUnban.detail(), "but is no longer told it is banned");
         assertEquals(200, login(desktop(), "alice", PASSWORD).status());
     }
 
@@ -323,7 +335,10 @@ abstract class AuthApiScenarios {
         accountService.deleteAccount(admin(), "alice");
 
         assertEquals(0, sessions.countForAccount(id));
-        assertEquals(401, alice.get("/api/v1/auth/me").status());
+        Response refused = alice.get("/api/v1/auth/me");
+        assertEquals(401, refused.status());
+        assertEquals("This account was deleted.", refused.detail());
+        assertEquals("deleted", refused.json().path("reason").asString());
         assertEquals(LoginResult.MSG_INVALID, login(desktop(), "alice", PASSWORD).detail());
 
         ApiClient newcomer = desktop();

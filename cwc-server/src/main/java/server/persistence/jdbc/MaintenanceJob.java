@@ -38,6 +38,8 @@ public class MaintenanceJob {
         CwcProperties.Sessions s = properties.getSessions();
         int expired = sessions.deleteExpired(now, s.getWebIdle(), s.getDesktopIdle());
         int pruned = log.pruneLoginFailures(now.minus(JdbcSecurityLogRepository.LOGIN_FAILURE_RETENTION));
-        LOGGER.info("Maintenance: deleted {} expired sessions and {} old login-failure rows", expired, pruned);
+        int revocations = sessions.pruneRevocations(now.minus(s.getDesktopAbsolute()));
+        LOGGER.info("Maintenance: deleted {} expired sessions, {} old login-failure rows and {} old revocations",
+                expired, pruned, revocations);
     }
 }

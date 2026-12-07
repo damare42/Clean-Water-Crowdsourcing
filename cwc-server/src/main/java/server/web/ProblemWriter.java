@@ -6,6 +6,7 @@ import org.springframework.http.ProblemDetail;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.util.Map;
 
 /**
  * Writes RFC 9457 {@code application/problem+json} responses from servlet filters and
@@ -40,13 +41,24 @@ public final class ProblemWriter {
      * Writes the problem unless the response is already committed.
      */
     public void write(HttpServletResponse response, HttpStatus status, String detail) throws IOException {
+        write(response, status, detail, Map.of());
+    }
+
+    /**
+     * Writes the problem, with extra members (e.g. {@code reason}), unless the response is
+     * already committed.
+     */
+    public void write(HttpServletResponse response, HttpStatus status, String detail, Map<String, Object> properties)
+            throws IOException {
         if (response.isCommitted()) {
             return;
         }
+        ProblemDetail problem = problem(status, detail);
+        properties.forEach(problem::setProperty);
         response.setStatus(status.value());
         // JSON is always UTF-8 (RFC 8259), so no charset parameter, as on the MVC responses.
         response.setContentType(PROBLEM_JSON);
-        response.getOutputStream().write(json.writeValueAsBytes(problem(status, detail)));
+        response.getOutputStream().write(json.writeValueAsBytes(problem));
         response.flushBuffer();
     }
 }
