@@ -82,7 +82,7 @@ public class PurityHistoryController implements Initializable, Page {
     @Override
     public void setApp(Main application) {
         this.application = application;
-        year.setText(String.valueOf(Year.now(application.getContext().getPurityReportService().getZone())));
+        year.setText(String.valueOf(Year.now(application.getBackend().purityReports().zone())));
     }
 
     /**
@@ -101,7 +101,7 @@ public class PurityHistoryController implements Initializable, Page {
             GeoPoint center = GeoPoint.parse(latitude.getText(), longitude.getText());
             double radiusKm = Validation.parseRadiusKm(radius.getText());
             int chosenYear = Validation.parseYear(year.getText());
-            PurityHistory history = application.getContext().getPurityReportService()
+            PurityHistory history = application.getBackend().purityReports()
                     .history(application.getLoggedAccount(), center, radiusKm, chosenYear, metric.getValue());
             fieldErrors.clear();
             draw(history);

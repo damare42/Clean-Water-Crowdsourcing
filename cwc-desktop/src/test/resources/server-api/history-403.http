@@ -1,0 +1,3 @@
+403 application/problem+json
+
+{"detail":"Worker accounts are not allowed to view purity history","status":403,"title":"Forbidden"}

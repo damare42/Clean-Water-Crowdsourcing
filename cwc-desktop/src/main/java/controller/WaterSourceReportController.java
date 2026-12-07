@@ -59,8 +59,8 @@ public class WaterSourceReportController implements Initializable, Page {
         this.application = application;
         username.setText(application.getLoggedAccount().getId());
         try {
-            number.setText(String.valueOf(application.getContext().getReportService()
-                    .nextReportNumber(application.getLoggedAccount())));
+            number.setText(Pages.numberText(application.getBackend().sourceReports()
+                    .nextNumber(application.getLoggedAccount())));
         } catch (DataAccessException e) {
             LOGGER.log(Level.SEVERE, "Could not read the next report number", e);
             number.setText("?");
@@ -99,7 +99,7 @@ public class WaterSourceReportController implements Initializable, Page {
         try {
             double lat = Validation.parseLatitude(latitude.getText());
             double lng = Validation.parseLongitude(longitude.getText());
-            WaterSourceReport report = application.getContext().getReportService().submit(
+            WaterSourceReport report = application.getBackend().sourceReports().submit(
                     application.getLoggedAccount(), lat, lng, type.getValue(), condition.getValue());
             application.gotoApp();
             application.showToast("Report #" + report.getReportNumber() + " submitted");

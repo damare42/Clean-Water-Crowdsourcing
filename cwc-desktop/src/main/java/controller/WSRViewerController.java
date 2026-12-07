@@ -114,8 +114,8 @@ public class WSRViewerController extends AnchorPane implements Initializable, Pa
         newReportButton.setVisible(mayReport);
         newReportButton.setManaged(mayReport);
         try {
-            reportTable.setItems(FXCollections.observableArrayList(application.getContext()
-                    .getReportService().listReports(application.getLoggedAccount())));
+            reportTable.setItems(FXCollections.observableArrayList(application.getBackend()
+                    .sourceReports().list(application.getLoggedAccount())));
             // Replacing the items clears the sort order, so set the default here.
             numberColumn.setSortType(TableColumn.SortType.ASCENDING);
             reportTable.getSortOrder().setAll(List.of(numberColumn));

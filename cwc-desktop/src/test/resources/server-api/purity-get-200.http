@@ -1,0 +1,3 @@
+200 application/json
+
+{"number":1,"reporter":"alice","reporterId":"ba891aae-8c7d-4a06-aae2-86809bc81640","reportedAt":"2026-12-07T03:09:12.847Z","latitude":33.76,"longitude":-84.38,"overallCondition":"Treatable","virusPpm":12.5,"contaminantPpm":40.0}

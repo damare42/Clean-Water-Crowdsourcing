@@ -1,0 +1,3 @@
+401 application/problem+json
+
+{"detail":"This account is banned. Please contact an administrator.","status":401,"title":"Unauthorized"}

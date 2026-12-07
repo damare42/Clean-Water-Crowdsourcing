@@ -1,0 +1,3 @@
+200 application/json
+
+{"latitude":33.75,"longitude":-84.39,"radiusKm":25.0,"year":2026,"metric":"Virus","zone":"America/New_York","count":1,"months":[{"month":12,"average":12.5,"reports":1}]}

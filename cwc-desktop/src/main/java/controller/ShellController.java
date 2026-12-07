@@ -6,6 +6,10 @@ import fxapp.Main;
 import javafx.animation.PauseTransition;
 import javafx.css.PseudoClass;
 import javafx.fxml.FXML;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.HBox;
+import javafx.scene.control.Button;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuButton;
@@ -112,9 +116,11 @@ public class ShellController {
         show(createPurityReport, allowed(Permission.SUBMIT_PURITY_REPORT));
         show(purityList, allowed(Permission.VIEW_PURITY_REPORTS));
         show(purityHistory, allowed(Permission.VIEW_PURITY_HISTORY));
-        show(adminSection, allowed(Permission.MANAGE_USERS));
-        show(manageAccounts, allowed(Permission.MANAGE_USERS));
-        show(securityLog, allowed(Permission.MANAGE_USERS));
+        // Administration over the server comes with P4.4: in server mode it is not offered yet.
+        boolean admin = allowed(Permission.MANAGE_USERS) && !application.getBackend().isRemote();
+        show(adminSection, admin);
+        show(manageAccounts, admin);
+        show(securityLog, admin);
         showAccount(account);
     }
 
@@ -162,6 +168,32 @@ public class ShellController {
     /**
      * @return the account this shell was set up for
      */
+    /**
+     * Shows a warning above the page that the server cannot be reached, with a Retry button.
+     *
+     * @param text the message
+     * @param retry shows the page again
+     */
+    public void showServerProblem(String text, Runnable retry) {
+        Label label = new Label(text, new FontIcon("mdomz-wifi_off"));
+        label.setWrapText(true);
+        label.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(label, Priority.ALWAYS);
+        Button retryButton = new Button("Retry");
+        retryButton.setOnAction(event -> retry.run());
+        HBox banner = new HBox(12, label, retryButton);
+        banner.setAlignment(Pos.CENTER_LEFT);
+        banner.getStyleClass().addAll("banner", "banner-warning");
+        banner.setId("serverProblem");
+        banner.setAccessibleText(text);
+        shell.setTop(banner);
+    }
+
+    /** Hides the server warning, if shown. */
+    public void hideServerProblem() {
+        shell.setTop(null);
+    }
+
     public Account getAccount() {
         return account;
     }

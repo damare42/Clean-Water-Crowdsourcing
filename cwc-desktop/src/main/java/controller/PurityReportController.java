@@ -72,8 +72,8 @@ public class PurityReportController implements Initializable, Page {
         this.application = application;
         username.setText(String.valueOf(application.getLoggedAccount()));
         try {
-            number.setText(String.valueOf(application.getContext().getPurityReportService()
-                    .nextReportNumber(application.getLoggedAccount())));
+            number.setText(Pages.numberText(application.getBackend().purityReports()
+                    .nextNumber(application.getLoggedAccount())));
         } catch (DataAccessException e) {
             LOGGER.log(Level.SEVERE, "Could not read the next purity report number", e);
             number.setText("?");
@@ -92,7 +92,7 @@ public class PurityReportController implements Initializable, Page {
             GeoPoint location = GeoPoint.parse(latitude.getText(), longitude.getText());
             double virus = Validation.parseVirusPpm(virusPpm.getText());
             double contaminant = Validation.parseContaminantPpm(contaminantPpm.getText());
-            WaterPurityReport report = application.getContext().getPurityReportService().submit(
+            WaterPurityReport report = application.getBackend().purityReports().submit(
                     application.getLoggedAccount(), location, condition.getValue(), virus, contaminant);
             application.gotoApp();
             application.showToast("Purity report #" + report.getReportNumber() + " submitted");

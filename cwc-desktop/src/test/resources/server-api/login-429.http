@@ -1,0 +1,4 @@
+429 application/problem+json
+Retry-After: 55
+
+{"detail":"Too many requests. Please try again in 55 seconds.","status":429,"title":"Too Many Requests"}

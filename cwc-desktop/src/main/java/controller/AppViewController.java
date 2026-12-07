@@ -282,10 +282,10 @@ public class AppViewController implements Initializable, Page {
         List<Report> reports = new ArrayList<>();
         try {
             if (account != null && account.hasPermission(Permission.VIEW_SOURCE_REPORTS)) {
-                reports.addAll(application.getContext().getReportService().listReports(account));
+                reports.addAll(application.getBackend().sourceReports().list(account));
             }
             if (account != null && account.hasPermission(Permission.VIEW_PURITY_REPORTS)) {
-                reports.addAll(application.getContext().getPurityReportService().listReports(account));
+                reports.addAll(application.getBackend().purityReports().list(account));
             }
         } catch (PermissionDeniedException e) {
             LOGGER.log(Level.INFO, "Not showing some reports on the map: {0}", e.getMessage());
@@ -458,10 +458,10 @@ public class AppViewController implements Initializable, Page {
         Account account = application.getLoggedAccount();
         try {
             if (MapMarker.KIND_SOURCE.equals(kind)) {
-                application.getContext().getReportService().findReport(account, number)
+                application.getBackend().sourceReports().find(account, number)
                         .ifPresent(application::showReportDetails);
             } else if (MapMarker.KIND_PURITY.equals(kind)) {
-                application.getContext().getPurityReportService().findReport(account, number)
+                application.getBackend().purityReports().find(account, number)
                         .ifPresent(application::showReportDetails);
             }
         } catch (PermissionDeniedException | DataAccessException e) {

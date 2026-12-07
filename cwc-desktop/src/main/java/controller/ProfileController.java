@@ -3,7 +3,9 @@ package controller;
 import fxapp.Main;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.PasswordField;
 import javafx.scene.control.RadioButton;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
@@ -20,6 +22,7 @@ import model.persistence.DataAccessException;
 import model.service.PermissionDeniedException;
 
 import java.net.URL;
+import java.util.Arrays;
 import java.util.ResourceBundle;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -69,6 +72,18 @@ public class ProfileController implements Initializable, Page {
     private RadioButton locationModeOff;
     @FXML
     private Label locationIpNote;
+    @FXML
+    private VBox passwordSection;
+    @FXML
+    private Label passwordMessage;
+    @FXML
+    private PasswordField currentPassword;
+    @FXML
+    private PasswordField newPassword;
+    @FXML
+    private PasswordField newPasswordConfirm;
+    @FXML
+    private Button changePasswordButton;
 
     private final FieldErrors fieldErrors = new FieldErrors();
     /** True while the page selects the stored mode, which must not count as a change. */
@@ -92,6 +107,9 @@ public class ProfileController implements Initializable, Page {
         phone.setText(loggedAccount.getPhone());
         address.setText(loggedAccount.getAddress());
         showIdentity(loggedAccount);
+        boolean passwords = application.getBackend().profile().canChangePassword();
+        passwordSection.setVisible(passwords);
+        passwordSection.setManaged(passwords);
         showLocationSetting();
     }
 
@@ -170,7 +188,7 @@ public class ProfileController implements Initializable, Page {
     private void savePressed() {
         try {
             Account self = application.getLoggedAccount();
-            application.getContext().getAccountService().updateProfile(self, self,
+            application.getBackend().profile().updateProfile(self,
                     fname.getText(), lname.getText(), email.getText(), phone.getText(),
                     address.getText());
             fieldErrors.clear();
@@ -184,6 +202,57 @@ public class ProfileController implements Initializable, Page {
             LOGGER.log(Level.SEVERE, "Could not save profile", e);
             showMessage("Could not save the profile: " + e.getMessage(), Banners.Kind.DANGER);
         }
+    }
+
+    /**
+     * Changes the password (server mode): checked here first (same rules as registration),
+     * then on the server, off the UI thread. The server signs out the other sessions.
+     */
+    @FXML
+    private void changePasswordPressed() {
+        if (changePasswordButton.isDisabled()) {
+            return;
+        }
+        char[] current = currentPassword.getText().toCharArray();
+        char[] replacement = newPassword.getText().toCharArray();
+        char[] confirm = newPasswordConfirm.getText().toCharArray();
+        String error = !Validation.isValidPassword(replacement) ? Validation.MSG_INVALID_PASSWORD
+                : !Arrays.equals(replacement, confirm) ? Validation.MSG_PASSWORD_MISMATCH
+                : current.length == 0 ? "Please enter your current password" : null;
+        Arrays.fill(confirm, '\0');
+        if (error != null) {
+            Arrays.fill(current, '\0');
+            Arrays.fill(replacement, '\0');
+            Banners.show(passwordMessage, error, Banners.Kind.DANGER);
+            return;
+        }
+        changePasswordButton.setDisable(true);
+        application.runInBackground(() -> {
+            try {
+                application.getBackend().profile().changePassword(current, replacement);
+                return Boolean.TRUE;
+            } finally {
+                Arrays.fill(current, '\0');
+                Arrays.fill(replacement, '\0');
+            }
+        }, done -> {
+            changePasswordButton.setDisable(false);
+            currentPassword.clear();
+            newPassword.clear();
+            newPasswordConfirm.clear();
+            Banners.show(passwordMessage, "Password changed. Your other sessions were signed out.",
+                    Banners.Kind.SUCCESS);
+        }, failure -> {
+            changePasswordButton.setDisable(false);
+            currentPassword.clear();
+            if (failure instanceof IllegalArgumentException) {
+                Banners.show(passwordMessage, failure.getMessage(), Banners.Kind.DANGER);
+            } else {
+                LOGGER.log(Level.WARNING, "Could not change the password: {0}", failure.getMessage());
+                Banners.show(passwordMessage, "Could not change the password: " + failure.getMessage(),
+                        Banners.Kind.DANGER);
+            }
+        });
     }
 
     private void showMessage(String text, Banners.Kind kind) {

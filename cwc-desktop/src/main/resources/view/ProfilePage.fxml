@@ -2,6 +2,7 @@
 
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
+<?import javafx.scene.control.PasswordField?>
 <?import javafx.scene.control.RadioButton?>
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.TextArea?>
@@ -107,6 +108,41 @@
                               <Button fx:id="saveButton" defaultButton="true" mnemonicParsing="false" onAction="#savePressed" onKeyPressed="#saveEntered" styleClass="accent" text="Save">
                                  <graphic><FontIcon iconLiteral="mdoal-check" /></graphic>
                               </Button>
+                           </children>
+                        </HBox>
+                     </children>
+                  </VBox>
+                  <!-- Server mode only (hidden on this computer only, where passwords cannot be changed). -->
+                  <VBox fx:id="passwordSection" managed="false" styleClass="card" visible="false">
+                     <children>
+                        <Label styleClass="section-title" text="Password" />
+                        <Label fx:id="passwordMessage" managed="false" maxWidth="Infinity" styleClass="banner, banner-success" visible="false" wrapText="true" />
+                        <VBox styleClass="field">
+                           <children>
+                              <Label labelFor="$currentPassword" styleClass="field-label" text="Current password" />
+                              <PasswordField fx:id="currentPassword" accessibleText="Current password" />
+                           </children>
+                        </VBox>
+                        <HBox spacing="16.0">
+                           <children>
+                              <VBox minWidth="0.0" styleClass="field" HBox.hgrow="ALWAYS">
+                                 <children>
+                                    <Label labelFor="$newPassword" styleClass="field-label" text="New password" />
+                                    <PasswordField fx:id="newPassword" accessibleText="New password" promptText="At least 6 letters or digits" />
+                                 </children>
+                              </VBox>
+                              <VBox minWidth="0.0" styleClass="field" HBox.hgrow="ALWAYS">
+                                 <children>
+                                    <Label labelFor="$newPasswordConfirm" styleClass="field-label" text="Repeat the new password" />
+                                    <PasswordField fx:id="newPasswordConfirm" accessibleText="Repeat the new password" />
+                                 </children>
+                              </VBox>
+                           </children>
+                        </HBox>
+                        <Label styleClass="help-text" text="Changing the password signs you out everywhere else." wrapText="true" />
+                        <HBox styleClass="card-footer">
+                           <children>
+                              <Button fx:id="changePasswordButton" mnemonicParsing="false" onAction="#changePasswordPressed" text="Change password" />
                            </children>
                         </HBox>
                      </children>

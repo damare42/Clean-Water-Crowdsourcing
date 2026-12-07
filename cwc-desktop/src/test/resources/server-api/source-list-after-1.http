@@ -1,0 +1,3 @@
+200 application/json
+
+{"items":[{"number":2,"reporter":"max","reporterId":"4a659677-cc9b-4976-8f35-d99293c7e822","reportedAt":"2026-12-07T03:09:12.609Z","latitude":-16.5,"longitude":179.9,"waterType":"Lake","waterCondition":"Clear"}],"nextAfter":null}

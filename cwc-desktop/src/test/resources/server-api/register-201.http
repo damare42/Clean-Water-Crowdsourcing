@@ -1,0 +1,4 @@
+201 application/json
+Location: /api/v1/auth/me
+
+{"account":{"id":"ba891aae-8c7d-4a06-aae2-86809bc81640","username":"alice","accountType":"Worker","permissions":["SUBMIT_SOURCE_REPORT","VIEW_SOURCE_REPORTS","SUBMIT_PURITY_REPORT","VIEW_PURITY_REPORTS"],"firstName":"Alice","lastName":"Smith","email":"alice@example.org","phone":"","address":""},"token":"recorded-test-token-not-a-secret-register-201","expiresAt":"2027-01-06T03:09:12.091964561Z"}

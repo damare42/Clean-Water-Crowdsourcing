@@ -114,8 +114,8 @@ public class PurityListController implements Initializable, Page {
         newReportButton.setVisible(mayReport);
         newReportButton.setManaged(mayReport);
         try {
-            reportTable.setItems(FXCollections.observableArrayList(application.getContext()
-                    .getPurityReportService().listReports(application.getLoggedAccount())));
+            reportTable.setItems(FXCollections.observableArrayList(application.getBackend()
+                    .purityReports().list(application.getLoggedAccount())));
             numberColumn.setSortType(TableColumn.SortType.ASCENDING);
             reportTable.getSortOrder().setAll(List.of(numberColumn));
             reportTable.sort();
