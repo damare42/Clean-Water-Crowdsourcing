@@ -82,10 +82,17 @@ deploy/            (P4.6) Dockerfile, compose.yaml, Caddyfile, render.yaml, fly.
 
 ### 3.2 Service seams (P4.3)
 
-- Add small client interfaces in core: `AuthClient`, `ProfileClient`, `ReportsClient`, `PurityClient`, `HistoryClient`, `AdminClient`, `SecurityLogClient`.
-  - The **local** implementations wrap today's services.
-  - The **remote** implementations use `java.net.http` with the session token.
-- The desktop's `AppContext` picks one set by mode.
+- Client interfaces in `cwc-desktop`, package `model.client` (not in the core, which may only
+  use `java.base` and `java.logging`):
+  - `Backend` (local or remote), with `AuthClient`, `ProfileClient`, `SourceReportClient` and
+    `PurityReportClient` (reports and history);
+  - `AdminClient` and `SecurityLogClient` follow in P4.4.
+  - The **local** implementation (`LocalBackend`) wraps today's services on the `AppContext`.
+  - The **remote** implementation (`model.remote.RemoteBackend`) uses `java.net.http` with the
+    session token.
+- `fxapp.Main` picks one by mode: the sign-in page's choice, remembered in `app_settings`, or
+  `-Dcwc.server.url`. The local `AppContext` stays open in both modes for this computer's own
+  settings.
 - The server is authoritative for permissions. The desktop uses the shared `Permission` matrix only to hide navigation.
 
 ### 3.3 Data model (PostgreSQL, Flyway)
@@ -151,6 +158,13 @@ deploy/            (P4.6) Dockerfile, compose.yaml, Caddyfile, render.yaml, fly.
 - The triggers stop accidents, not the owning database role. Separating the roles is required
   work in P4.6.
 
+**`revoked_sessions`** (V3)
+- `token_hash` PK, `account_id`, `reason` (banned, deleted, password_changed, signed_out),
+  `revoked_at`.
+- Ban, delete, a password change (the other sessions) and admin sign-out keep the hashes of
+  the tokens they end, so that a request with such a token gets a 401 that says why.
+- Lifting a ban forgets its reasons. Rows are pruned after 30 days.
+
 Also **`app_settings`** (key/value, V1). **`imports`** (file SHA-256, time, summary) comes
 with P4.5.
 
@@ -168,7 +182,10 @@ with P4.5.
   the reverse).
 - **Revocation:** logout, ban, delete, password change (the other sessions) and admin "sign out
   everywhere" (P4.4) delete the account's sessions. Ban and delete do it in the same SQL
-  statement; a password change in the same transaction.
+  statement; a password change in the same transaction. Except for logout, the ended tokens'
+  hashes are kept with the reason (`revoked_sessions`). A later request with one gets 401 with
+  the reason's message and `"reason": banned | deleted | password_changed | signed_out`. A
+  logged-out, expired or unknown token gets the plain "You need to log in".
 - The role and account are re-read from the database on every request.
 
 **Throttling**
@@ -237,6 +254,7 @@ are exact, and enum values are the core constant names (`User`, `Well`, `Potable
 | POST | `/auth/register` | `{username, accountType: User\|Worker\|Manager, firstName, lastName, email, password}` → 201 `{account, expiresAt}`. Desktop clients (`X-CWC-Client: desktop`) also get `token`; web clients get the cookie instead. Admin is never accepted (400); a taken username is 409. |
 | POST | `/auth/login` | `{username, password}` → 200 `{account, expiresAt[, token]}`. Otherwise 401 with the core's message (generic "Invalid log in. Please try again", banned, or the lockout message), or 429. |
 | POST | `/auth/logout` | → 204 |
+| (any) | — | A 401 on a request with a token whose session the server ended carries `reason` (see §3.4); the desktop app shows its `detail` on the sign-in page. |
 | GET | `/auth/me` | → `account`: `{id, username, accountType, permissions[], firstName, lastName, email, phone, address}` |
 | POST | `/auth/password` | `{currentPassword, newPassword}` → 204; signs out the account's other sessions. A wrong current password is 400 and counts towards the lockout. |
 | GET | `/auth/csrf` | → `{headerName, token}`; web clients fetch a new one after logging in or out. |
@@ -576,6 +594,36 @@ two path changes:
 6. Body-limit, unknown-field and enum tests.
 
 ### P4.3 — Desktop "Server" mode
+
+**Status: done** (commits P4.3a–P4.3c). Notes on how it was built:
+- **Interfaces in `cwc-desktop`, not in core.** They live in `model.client` (`Backend` with
+  `AuthClient`, `ProfileClient`, `SourceReportClient`, `PurityReportClient`). `LocalBackend`
+  wraps the core services exactly as before; `model.remote.RemoteBackend` talks to the API over
+  `java.net.http`.
+  - The remote client cannot live in the core, which is limited to `java.base` and
+    `java.logging`.
+  - `AdminClient` and `SecurityLogClient` come with P4.4. Until then the admin pages are hidden
+    in server mode (and refused with a notice if reached anyway).
+- **No new dependency.** JSON is parsed with the app's own strict `model.geo.JsonReader` and
+  written by a small builder that never turns a password into a `String`.
+- **Connection:**
+  - the system proxy (`ProxySelector.getDefault()`);
+  - a 5 s connect and 15 s request timeout, and no redirects;
+  - the `X-CWC-Client: desktop` marker and the Bearer token, held in memory only.
+- **Mode choice:** a "Reports are kept" choice on the sign-in page. The URL is checked like the
+  geo URL (https, or http on loopback). Mode and URL are remembered in `app_settings`, and
+  `-Dcwc.server.url` overrides them.
+- **401:** back to sign-in with the server's reason. For the ban message the server keeps the
+  hashes of revoked tokens with the reason (V3 `revoked_sessions`, commit P4.3a) and puts the
+  reason in the 401 (`reason`: banned/deleted/password_changed/signed_out).
+- **Offline:** a banner above the page with **Retry**. Pages that already catch storage errors
+  show the reason, and the user stays signed in.
+- **Password change** is a server-mode section on the profile page. Local mode has no password
+  change, as before.
+- **Report numbers:** the report forms show "New", because the server assigns the number.
+- **Follow-up:** list and history requests run on the UI thread, as the local calls did. Over a
+  slow network that can pause the window for up to the 15 s timeout. Sign-in, registration,
+  password change and logout run in the background.
 
 **Work**
 - The client interfaces from §3.2: local and remote implementations.

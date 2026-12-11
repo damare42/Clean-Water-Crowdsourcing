@@ -63,7 +63,7 @@ milestones (P4.0–P4.7) and their acceptance checklists are in
   - [x] P4.0 Multi-module split (`cwc-core`, `cwc-desktop`), no behaviour change
   - [x] P4.1 Server skeleton and authentication (`cwc-server`: accounts, sessions, auth API, throttling, `create-admin`, PostgreSQL schema V1; nothing deployed)
   - [x] P4.2 Reports and history API (schema V2, report endpoints with bounding box and keyset paging, purity history matching the desktop chart)
-  - [ ] P4.3 Desktop "Server" mode
+  - [x] P4.3 Desktop "Server" mode (sign-in page mode choice, remote client over java.net.http, token in memory only, ban message and offline banner)
   - [ ] P4.4 Admin and security log over the API
   - [ ] P4.5 SQLite import
   - [ ] P4.6 Deployment configuration (nothing deployed)
