@@ -608,7 +608,8 @@ two path changes:
   written by a small builder that never turns a password into a `String`.
 - **Connection:**
   - the system proxy (`ProxySelector.getDefault()`);
-  - a 5 s connect and 15 s request timeout, and no redirects;
+  - a 5 s connect timeout and one 15 s deadline for the whole request (answer body included),
+    and no redirects;
   - the `X-CWC-Client: desktop` marker and the Bearer token, held in memory only.
 - **Mode choice:** a "Reports are kept" choice on the sign-in page. The URL is checked like the
   geo URL (https, or http on loopback). Mode and URL are remembered in `app_settings`, and
@@ -621,9 +622,18 @@ two path changes:
 - **Password change** is a server-mode section on the profile page. Local mode has no password
   change, as before.
 - **Report numbers:** the report forms show "New", because the server assigns the number.
-- **Follow-up:** list and history requests run on the UI thread, as the local calls did. Over a
-  slow network that can pause the window for up to the 15 s timeout. Sign-in, registration,
-  password change and logout run in the background.
+- **Requests off the UI thread:** in server mode, lists, report details, the history, filing a
+  report, profile saves, sign-in, registration, password change and logout all run in the
+  background; the pages show "Loading…" or keep their form until the answer arrives. Local mode
+  stays synchronous, as before.
+- **Review follow-ups (P4.3d):**
+  - **One deadline per request, body included:** 15 s. `HttpRequest.timeout` only covered the
+    headers, so a server or proxy that stalled the body could hang the app. A timeout is shown
+    as the offline banner.
+  - **Stricter server address:** no empty, `.` or `..` path segments (a leading `//` would name
+    another host), no %-escapes in the path, port 1–65535. The base URL is built without
+    `resolve`, and every request URL is checked to stay on the configured scheme, host and port.
+  - **Lists:** `nextAfter` must move forward, and a list may have at most 200,000 reports.
 
 **Work**
 - The client interfaces from §3.2: local and remote implementations.

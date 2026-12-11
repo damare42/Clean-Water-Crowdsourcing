@@ -2,8 +2,15 @@ package model.remote;
 
 import model.geo.JsonReader;
 
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -54,6 +61,7 @@ public final class ServerConnection {
     private final HttpClient http;
     private final ServerEvents events;
     private final String userAgent;
+    private final Duration requestTimeout;
     private volatile String token;
 
     /**
@@ -63,10 +71,20 @@ public final class ServerConnection {
      * @param userAgent the User-Agent to send
      */
     public ServerConnection(ServerConfig server, HttpClient http, ServerEvents events, String userAgent) {
+        this(server, http, events, userAgent, REQUEST_TIMEOUT);
+    }
+
+    /**
+     * @param requestTimeout the most a whole request may take, answer body included (tests use
+     *                       a short one)
+     */
+    ServerConnection(ServerConfig server, HttpClient http, ServerEvents events, String userAgent,
+                     Duration requestTimeout) {
         this.server = Objects.requireNonNull(server, "server");
         this.http = Objects.requireNonNull(http, "http");
         this.events = Objects.requireNonNull(events, "events");
         this.userAgent = Objects.requireNonNull(userAgent, "userAgent");
+        this.requestTimeout = Objects.requireNonNull(requestTimeout, "requestTimeout");
     }
 
     /**
@@ -122,7 +140,7 @@ public final class ServerConnection {
         }
         URI uri = server.api(path);
         HttpRequest.Builder request = HttpRequest.newBuilder(uri)
-                .timeout(REQUEST_TIMEOUT)
+                .timeout(requestTimeout)
                 .header("Accept", "application/json, application/problem+json")
                 .header("X-CWC-Client", "desktop")
                 .header("User-Agent", userAgent)
@@ -134,18 +152,26 @@ public final class ServerConnection {
         if (withSession) {
             request.header("Authorization", "Bearer " + sessionToken);
         }
-        HttpResponse<InputStream> response;
+        HttpResponse<byte[]> response;
         byte[] content;
+        // One deadline for the whole exchange, body included: HttpRequest.timeout only covers
+        // the response headers, and a server (or proxy) that stalls the body must not hang the app.
+        CompletableFuture<HttpResponse<byte[]>> exchange =
+                http.sendAsync(request.build(), info -> new CappedBody(MAX_RESPONSE_BYTES));
         try {
-            response = http.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream in = response.body()) {
-                content = in.readNBytes(MAX_RESPONSE_BYTES + 1);
-            }
-        } catch (IOException e) {
+            response = exchange.get(requestTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            content = response.body();
+        } catch (TimeoutException e) {
+            exchange.cancel(true);
+            LOGGER.log(Level.WARNING, "The server {0} did not answer within {1} s",
+                    new Object[]{server.host(), requestTimeout.toSeconds()});
+            throw unavailable(e);
+        } catch (ExecutionException e) {
             LOGGER.log(Level.WARNING, "Could not reach the server {0}: {1}",
-                    new Object[]{server.host(), e.getClass().getSimpleName()});
+                    new Object[]{server.host(), e.getCause() == null ? "?" : e.getCause().getClass().getSimpleName()});
             throw unavailable(e);
         } catch (InterruptedException e) {
+            exchange.cancel(true);
             Thread.currentThread().interrupt();
             throw unavailable(e);
         } finally {
@@ -183,7 +209,9 @@ public final class ServerConnection {
     }
 
     private ServerUnavailableException unavailable(Exception cause) {
-        String message = "Cannot reach the server " + server.host() + ". Check the connection and try again.";
+        String message = cause instanceof TimeoutException
+                ? "The server " + server.host() + " did not answer in time. Check the connection and try again."
+                : "Cannot reach the server " + server.host() + ". Check the connection and try again.";
         events.serverUnavailable(message);
         return new ServerUnavailableException(message, cause);
     }
@@ -195,6 +223,59 @@ public final class ServerConnection {
                 + "Is the address right?";
         events.serverUnavailable(message);
         return new ServerUnavailableException(message);
+    }
+
+    /**
+     * Collects an answer body up to a size limit; past it the download is cancelled and the
+     * body is the limit plus one byte (so the caller sees it is too large).
+     */
+    private static final class CappedBody implements HttpResponse.BodySubscriber<byte[]> {
+        private final int cap;
+        private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
+        private Flow.Subscription subscription;
+
+        CappedBody(int cap) {
+            this.cap = cap;
+        }
+
+        @Override
+        public CompletionStage<byte[]> getBody() {
+            return result;
+        }
+
+        @Override
+        public void onSubscribe(Flow.Subscription s) {
+            subscription = s;
+            s.request(Long.MAX_VALUE);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> items) {
+            if (result.isDone()) {
+                return;
+            }
+            for (ByteBuffer item : items) {
+                byte[] chunk = new byte[item.remaining()];
+                item.get(chunk);
+                bytes.write(chunk, 0, chunk.length);
+                if (bytes.size() > cap) {
+                    subscription.cancel();
+                    result.complete(java.util.Arrays.copyOf(bytes.toByteArray(), cap + 1));
+                    return;
+                }
+            }
+        }
+
+        @Override
+        public void onError(Throwable error) {
+            result.completeExceptionally(error);
+        }
+
+        @Override
+        public void onComplete() {
+            result.complete(bytes.toByteArray());
+        }
     }
 
     /** Never shows the token. */

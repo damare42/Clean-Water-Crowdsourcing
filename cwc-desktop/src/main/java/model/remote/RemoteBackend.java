@@ -56,14 +56,15 @@ public final class RemoteBackend implements Backend {
     private static final Logger LOGGER = Logger.getLogger(RemoteBackend.class.getName());
     /** Reports per page requested from the server (its maximum). */
     static final int PAGE = 500;
-    /** At most this many pages are read for one list (a million reports). */
-    static final int MAX_PAGES = 2000;
+    /** At most this many reports are read for one list; a server sending more is not trusted. */
+    static final int MAX_ITEMS = 200_000;
 
     private final ServerConnection connection;
     /** The account that registered or signed in last in this session, if any. */
     private volatile Account signedIn;
 
     private final ZoneId zone;
+    private final int maxItems;
 
     /**
      * @param connection the connection to the server
@@ -77,8 +78,13 @@ public final class RemoteBackend implements Backend {
      * @param zone the time zone whose calendar months the purity history uses (this computer's)
      */
     public RemoteBackend(ServerConnection connection, ZoneId zone) {
+        this(connection, zone, MAX_ITEMS);
+    }
+
+    RemoteBackend(ServerConnection connection, ZoneId zone, int maxItems) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.zone = Objects.requireNonNull(zone, "zone");
+        this.maxItems = maxItems;
     }
 
     public ServerConnection connection() {
@@ -295,27 +301,39 @@ public final class RemoteBackend implements Backend {
         };
     }
 
+    /**
+     * Reads every page of a list. The server must move forward ({@code nextAfter} greater than
+     * the last {@code after}) and may send at most {@code maxItems} reports in all; otherwise
+     * its answer is not trusted (it could make the app loop or run out of memory).
+     */
     private <T> List<T> listAll(String path, Account viewer, Permission permission,
                                 Function<Map<String, Object>, T> parse) {
         List<T> all = new ArrayList<>();
         int after = 0;
-        for (int page = 0; page < MAX_PAGES; page++) {
+        while (true) {
             ServerConnection.Response r = connection.send("GET", path + "?limit=" + PAGE + "&after=" + after, null,
                     true);
             if (r.status() != 200) {
                 throw denialOrUserError(r, viewer, permission, "load the reports");
             }
             for (Object item : list(r.body(), "items")) {
+                if (all.size() >= maxItems) {
+                    LOGGER.log(Level.WARNING, "The server sent more than {0} reports for {1}",
+                            new Object[]{maxItems, path});
+                    throw unexpected(new IllegalArgumentException("more than " + maxItems + " reports"));
+                }
                 all.add(parse.apply(asObject(item)));
             }
             Object next = r.body().get("nextAfter");
             if (next == null) {
                 return List.copyOf(all);
             }
-            after = asInt(next);
+            int nextAfter = asInt(next);
+            if (nextAfter <= after) {
+                throw unexpected(new IllegalArgumentException("nextAfter does not move forward"));
+            }
+            after = nextAfter;
         }
-        LOGGER.log(Level.WARNING, "Stopped reading {0} after {1} pages", new Object[]{path, MAX_PAGES});
-        return List.copyOf(all);
     }
 
     private <T> Optional<T> findOne(String path, Account viewer, Permission permission,

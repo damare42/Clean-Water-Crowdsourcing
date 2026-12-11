@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 
 /**
  * The address of a Clean Water Crowdsourcing server, checked as strictly as the location
@@ -28,10 +29,20 @@ public final class ServerConfig {
     private static final Set<String> LOOPBACK_HOSTS = Set.of("127.0.0.1", "localhost", "[::1]");
     private static final int MAX_LENGTH = 2000;
 
-    private final URI base;
+    private static final int MAX_PORT = 65_535;
+    /** A path segment: unreserved and sub-delimiter characters, ':' and '@' (RFC 3986), no %-escapes. */
+    private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9._~!$&'()*+,;=:@-]+");
 
-    private ServerConfig(URI base) {
+    private final URI base;
+    private final String scheme;
+    private final String host;
+    private final int port;
+
+    private ServerConfig(URI base, String scheme, String host, int port) {
         this.base = base;
+        this.scheme = scheme;
+        this.host = host;
+        this.port = port;
     }
 
     /**
@@ -71,23 +82,62 @@ public final class ServerConfig {
         }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        int port = uri.getPort();
         if (!uri.isAbsolute() || uri.isOpaque() || host.isEmpty() || uri.getRawUserInfo() != null
-                || uri.getRawQuery() != null || uri.getRawFragment() != null) {
+                || uri.getRawQuery() != null || uri.getRawFragment() != null
+                || (port != -1 && (port < 1 || port > MAX_PORT))) {
             return Optional.empty();
         }
         if (!scheme.equals("https") && !(scheme.equals("http") && LOOPBACK_HOSTS.contains(host))) {
             return Optional.empty();
         }
-        String path = uri.getRawPath() == null ? "" : uri.getRawPath();
+        Optional<String> path = checkPath(uri.getRawPath());
+        if (path.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            String bareHost = host.startsWith("[") ? host.substring(1, host.length() - 1) : host;
+            URI base = new URI(scheme, null, bareHost, port, path.get() + "/", null, null);
+            ServerConfig config = new ServerConfig(base, scheme, host, port);
+            config.checkSameServer(base);
+            return Optional.of(config);
+        } catch (URISyntaxException | IllegalArgumentException | IllegalStateException e) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * @param raw the URL's raw path, or null
+     * @return the path without trailing slashes ("" or "/a/b"), or empty if it has an empty
+     *         segment (e.g. a leading "//", which would name another host), a "." or ".."
+     *         segment, or characters other than plain path characters (no %-escapes)
+     */
+    private static Optional<String> checkPath(String raw) {
+        String path = raw == null ? "" : raw;
         while (path.endsWith("/")) {
             path = path.substring(0, path.length() - 1);
         }
-        try {
-            return Optional.of(new ServerConfig(new URI(scheme, null, host.startsWith("[")
-                    ? host.substring(1, host.length() - 1) : host, uri.getPort(), null, null, null)
-                    .resolve(path.isEmpty() ? "/" : path + "/")));
-        } catch (URISyntaxException | IllegalArgumentException e) {
+        if (path.isEmpty()) {
+            return Optional.of("");
+        }
+        if (!path.startsWith("/")) {
             return Optional.empty();
+        }
+        for (String segment : path.substring(1).split("/", -1)) {
+            if (segment.isEmpty() || segment.equals(".") || segment.equals("..") || !SEGMENT.matcher(segment).matches()) {
+                return Optional.empty();
+            }
+        }
+        return Optional.of(path);
+    }
+
+    /**
+     * @throws IllegalStateException if the URL is not on this server (scheme, host and port)
+     */
+    private void checkSameServer(URI url) {
+        String host = url.getHost() == null ? "" : url.getHost().toLowerCase(Locale.ROOT);
+        if (!scheme.equals(url.getScheme()) || !this.host.equals(host) || port != url.getPort()) {
+            throw new IllegalStateException("A request would leave the configured server");
         }
     }
 
@@ -103,7 +153,9 @@ public final class ServerConfig {
      * @return the full URL
      */
     public URI api(String path) {
-        return base.resolve("api/v1/" + path);
+        URI url = base.resolve("api/v1/" + path);
+        checkSameServer(url);
+        return url;
     }
 
     /**

@@ -10,7 +10,6 @@ import javafx.scene.control.TextField;
 import model.GeoPoint;
 import model.Validation;
 import model.WaterPurityCondition;
-import model.WaterPurityReport;
 import model.WaterSourceReport;
 import model.persistence.DataAccessException;
 import model.service.PermissionDeniedException;
@@ -53,6 +52,8 @@ public class PurityReportController implements Initializable, Page {
     private final FieldErrors fieldErrors = new FieldErrors();
 
     private Main application;
+    /** True while the report is being filed (server mode), so a second click does not file it twice. */
+    private boolean submitting;
 
     @Override
     public void initialize(URL location, ResourceBundle resources) {
@@ -88,19 +89,31 @@ public class PurityReportController implements Initializable, Page {
      */
     @FXML
     private void submitPressed() {
+        if (submitting) {
+            return;
+        }
         try {
             GeoPoint location = GeoPoint.parse(latitude.getText(), longitude.getText());
             double virus = Validation.parseVirusPpm(virusPpm.getText());
             double contaminant = Validation.parseContaminantPpm(contaminantPpm.getText());
-            WaterPurityReport report = application.getBackend().purityReports().submit(
-                    application.getLoggedAccount(), location, condition.getValue(), virus, contaminant);
-            application.gotoApp();
-            application.showToast("Purity report #" + report.getReportNumber() + " submitted");
-        } catch (IllegalArgumentException | PermissionDeniedException e) {
+            WaterPurityCondition chosen = condition.getValue();
+            submitting = true;
+            application.load(() -> application.getBackend().purityReports().submit(
+                    application.getLoggedAccount(), location, chosen, virus, contaminant), report -> {
+                        submitting = false;
+                        application.gotoApp();
+                        application.showToast("Purity report #" + report.getReportNumber() + " submitted");
+                    }, error -> {
+                        submitting = false;
+                        if (error instanceof IllegalArgumentException || error instanceof PermissionDeniedException) {
+                            showError(error.getMessage());
+                        } else {
+                            LOGGER.log(Level.SEVERE, "Could not save the purity report", error);
+                            showError("Could not save the report: " + error.getMessage());
+                        }
+                    });
+        } catch (IllegalArgumentException e) {
             showError(e.getMessage());
-        } catch (DataAccessException e) {
-            LOGGER.log(Level.SEVERE, "Could not save the purity report", e);
-            showError("Could not save the report: " + e.getMessage());
         }
     }
 

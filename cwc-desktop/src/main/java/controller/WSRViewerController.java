@@ -18,7 +18,6 @@ import model.Permission;
 import model.WaterSourceCondition;
 import model.WaterSourceReport;
 import model.WaterSourceType;
-import model.persistence.DataAccessException;
 import model.service.PermissionDeniedException;
 
 import java.net.URL;
@@ -113,9 +112,13 @@ public class WSRViewerController extends AnchorPane implements Initializable, Pa
                 && application.getLoggedAccount().hasPermission(Permission.SUBMIT_SOURCE_REPORT);
         newReportButton.setVisible(mayReport);
         newReportButton.setManaged(mayReport);
-        try {
-            reportTable.setItems(FXCollections.observableArrayList(application.getBackend()
-                    .sourceReports().list(application.getLoggedAccount())));
+        javafx.scene.Node emptyPlaceholder = reportTable.getPlaceholder();
+        if (application.getBackend().isRemote()) {
+            reportTable.setPlaceholder(new Label("Loading\u2026"));
+        }
+        application.load(() -> application.getBackend().sourceReports().list(application.getLoggedAccount()), items -> {
+            reportTable.setPlaceholder(emptyPlaceholder);
+            reportTable.setItems(FXCollections.observableArrayList(items));
             // Replacing the items clears the sort order, so set the default here.
             numberColumn.setSortType(TableColumn.SortType.ASCENDING);
             reportTable.getSortOrder().setAll(List.of(numberColumn));
@@ -123,12 +126,15 @@ public class WSRViewerController extends AnchorPane implements Initializable, Pa
             countBadge.setText(String.valueOf(reportTable.getItems().size()));
             countBadge.setVisible(true);
             countBadge.setManaged(true);
-        } catch (PermissionDeniedException e) {
-            showMessage(e.getMessage());
-        } catch (DataAccessException e) {
-            LOGGER.log(Level.SEVERE, "Could not load reports", e);
-            showMessage("Could not load reports: " + e.getMessage());
-        }
+        }, error -> {
+            reportTable.setPlaceholder(emptyPlaceholder);
+            if (error instanceof PermissionDeniedException) {
+                showMessage(error.getMessage());
+            } else {
+                LOGGER.log(Level.SEVERE, "Could not load reports", error);
+                showMessage("Could not load reports: " + error.getMessage());
+            }
+        });
     }
 
     private void showMessage(String text) {

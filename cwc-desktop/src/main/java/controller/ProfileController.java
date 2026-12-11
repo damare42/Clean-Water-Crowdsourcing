@@ -90,6 +90,8 @@ public class ProfileController implements Initializable, Page {
     private boolean showingMode;
 
     private Main application;
+    /** True while a save runs (server mode), so a second click does not save twice. */
+    private boolean saving;
 
     /**
      * Sets up the profile page with the logged-in account's details.
@@ -186,22 +188,35 @@ public class ProfileController implements Initializable, Page {
      */
     @FXML
     private void savePressed() {
-        try {
-            Account self = application.getLoggedAccount();
-            application.getBackend().profile().updateProfile(self,
-                    fname.getText(), lname.getText(), email.getText(), phone.getText(),
-                    address.getText());
+        if (saving) {
+            return;
+        }
+        Account self = application.getLoggedAccount();
+        String first = fname.getText();
+        String last = lname.getText();
+        String mail = email.getText();
+        String tel = phone.getText();
+        String where = address.getText();
+        saving = true;
+        application.load(() -> {
+            application.getBackend().profile().updateProfile(self, first, last, mail, tel, where);
+            return Boolean.TRUE;
+        }, done -> {
+            saving = false;
             fieldErrors.clear();
             showMessage("Profile updated", Banners.Kind.SUCCESS);
             showIdentity(self);
             application.accountChanged();
-        } catch (IllegalArgumentException | PermissionDeniedException e) {
-            showMessage(e.getMessage(), Banners.Kind.DANGER);
-            fieldErrors.show(e.getMessage());
-        } catch (DataAccessException e) {
-            LOGGER.log(Level.SEVERE, "Could not save profile", e);
-            showMessage("Could not save the profile: " + e.getMessage(), Banners.Kind.DANGER);
-        }
+        }, error -> {
+            saving = false;
+            if (error instanceof IllegalArgumentException || error instanceof PermissionDeniedException) {
+                showMessage(error.getMessage(), Banners.Kind.DANGER);
+                fieldErrors.show(error.getMessage());
+            } else {
+                LOGGER.log(Level.SEVERE, "Could not save profile", error);
+                showMessage("Could not save the profile: " + error.getMessage(), Banners.Kind.DANGER);
+            }
+        });
     }
 
     /**

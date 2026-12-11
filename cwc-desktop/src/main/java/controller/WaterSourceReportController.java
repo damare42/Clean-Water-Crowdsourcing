@@ -29,6 +29,8 @@ public class WaterSourceReportController implements Initializable, Page {
     private static final Logger LOGGER = Logger.getLogger(WaterSourceReportController.class.getName());
 
     private Main application;
+    /** True while the report is being filed (server mode), so a second click does not file it twice. */
+    private boolean submitting;
     @FXML
     private Label username;
     @FXML
@@ -96,18 +98,31 @@ public class WaterSourceReportController implements Initializable, Page {
      */
     @FXML
     private void submitReport() {
+        if (submitting) {
+            return;
+        }
         try {
             double lat = Validation.parseLatitude(latitude.getText());
             double lng = Validation.parseLongitude(longitude.getText());
-            WaterSourceReport report = application.getBackend().sourceReports().submit(
-                    application.getLoggedAccount(), lat, lng, type.getValue(), condition.getValue());
-            application.gotoApp();
-            application.showToast("Report #" + report.getReportNumber() + " submitted");
-        } catch (IllegalArgumentException | PermissionDeniedException e) {
+            WaterSourceType chosenType = type.getValue();
+            WaterSourceCondition chosenCondition = condition.getValue();
+            submitting = true;
+            application.load(() -> application.getBackend().sourceReports().submit(
+                    application.getLoggedAccount(), lat, lng, chosenType, chosenCondition), report -> {
+                        submitting = false;
+                        application.gotoApp();
+                        application.showToast("Report #" + report.getReportNumber() + " submitted");
+                    }, error -> {
+                        submitting = false;
+                        if (error instanceof IllegalArgumentException || error instanceof PermissionDeniedException) {
+                            showError(error.getMessage());
+                        } else {
+                            LOGGER.log(Level.SEVERE, "Could not save the report", error);
+                            showError("Could not save the report: " + error.getMessage());
+                        }
+                    });
+        } catch (IllegalArgumentException e) {
             showError(e.getMessage());
-        } catch (DataAccessException e) {
-            LOGGER.log(Level.SEVERE, "Could not save the report", e);
-            showError("Could not save the report: " + e.getMessage());
         }
     }
 

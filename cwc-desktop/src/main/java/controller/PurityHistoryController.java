@@ -11,12 +11,12 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.VBox;
+import model.Account;
 import model.GeoPoint;
 import model.MonthlyAverage;
 import model.PurityHistory;
 import model.PurityMetric;
 import model.Validation;
-import model.persistence.DataAccessException;
 import model.service.PermissionDeniedException;
 
 import java.net.URL;
@@ -64,6 +64,8 @@ public class PurityHistoryController implements Initializable, Page {
     private final FieldErrors fieldErrors = new FieldErrors();
 
     private Main application;
+    /** True while the history is loading (server mode). */
+    private boolean loading;
 
     @Override
     public void initialize(URL location, ResourceBundle resources) {
@@ -97,20 +99,34 @@ public class PurityHistoryController implements Initializable, Page {
      */
     @FXML
     private void showPressed() {
+        if (loading) {
+            return;
+        }
         try {
             GeoPoint center = GeoPoint.parse(latitude.getText(), longitude.getText());
             double radiusKm = Validation.parseRadiusKm(radius.getText());
             int chosenYear = Validation.parseYear(year.getText());
-            PurityHistory history = application.getBackend().purityReports()
-                    .history(application.getLoggedAccount(), center, radiusKm, chosenYear, metric.getValue());
-            fieldErrors.clear();
-            draw(history);
-        } catch (IllegalArgumentException | PermissionDeniedException e) {
+            PurityMetric chosenMetric = metric.getValue();
+            Account viewer = application.getLoggedAccount();
+            loading = true;
+            application.load(() -> application.getBackend().purityReports()
+                    .history(viewer, center, radiusKm, chosenYear, chosenMetric), history -> {
+                        loading = false;
+                        fieldErrors.clear();
+                        draw(history);
+                    }, error -> {
+                        loading = false;
+                        if (error instanceof IllegalArgumentException || error instanceof PermissionDeniedException) {
+                            showError(error.getMessage());
+                            fieldErrors.show(error.getMessage());
+                        } else {
+                            LOGGER.log(Level.SEVERE, "Could not load the purity history", error);
+                            showError("Could not load the purity history: " + error.getMessage());
+                        }
+                    });
+        } catch (IllegalArgumentException e) {
             showError(e.getMessage());
             fieldErrors.show(e.getMessage());
-        } catch (DataAccessException e) {
-            LOGGER.log(Level.SEVERE, "Could not load the purity history", e);
-            showError("Could not load the purity history: " + e.getMessage());
         }
     }
 

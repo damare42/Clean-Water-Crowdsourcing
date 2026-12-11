@@ -288,7 +288,8 @@ decided later.
 
 On the sign-in page, open **Reports are kept** and choose **Connect to a server…**. Then enter
 the server's address, e.g. `https://cwc.example.org`; `http://` is only accepted for a server
-on this computer (`http://127.0.0.1:8080`, `http://localhost:8080`). The address can also be
+on this computer (`http://127.0.0.1:8080`, `http://localhost:8080`). A path is allowed
+(`https://example.org/cwc`), but not a user name, query, `#`, `//`, `.` or `..` in it. The address can also be
 given at start-up:
 
 ```sh
@@ -315,7 +316,8 @@ table). Switch back with **This computer only**. In server mode:
   the connection (use `https://`) and never stored on this computer.
 - **Network:** the app uses the system's proxy settings (Java's `https.proxyHost` /
   `http.proxyHost` properties, or `-Djava.net.useSystemProxies=true`). It waits at most
-  5 seconds for a connection and 15 seconds for an answer, and never follows redirects.
+  5 seconds for a connection and 15 seconds for a whole answer, and never follows redirects.
+  Requests to the server run in the background, so the window never waits for the network.
 
 ### Run it locally
 

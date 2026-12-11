@@ -39,6 +39,11 @@ final class StubServer implements AutoCloseable {
     StubServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", this::handle);
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool(r -> {
+            Thread t = new Thread(r, "stub-server");
+            t.setDaemon(true);
+            return t;
+        }));
         server.start();
     }
 
@@ -74,6 +79,10 @@ final class StubServer implements AutoCloseable {
         exchange.getRequestHeaders().forEach((k, v) -> headers.put(k.toLowerCase(java.util.Locale.ROOT), v));
         requests.add(new Request(exchange.getRequestMethod(), target, headers, body));
         String fixture = routes.get(exchange.getRequestMethod() + " " + target);
+        if (STALL_BODY.equals(fixture) || TRICKLE_BODY.equals(fixture)) {
+            misbehave(exchange, fixture);
+            return;
+        }
         if (fixture == null) {
             exchange.sendResponseHeaders(599, -1);
             exchange.close();
@@ -92,6 +101,30 @@ final class StubServer implements AutoCloseable {
             }
         }
         exchange.close();
+    }
+
+    /** Sends the headers (200, JSON, 1000 bytes announced) and then stalls the body. */
+    static final String STALL_BODY = "!stall-body";
+    /** Sends the headers and then the body one byte every 200 ms (over 3 minutes). */
+    static final String TRICKLE_BODY = "!trickle-body";
+
+    private static void misbehave(HttpExchange exchange, String how) {
+        try {
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, 1000);
+            OutputStream out = exchange.getResponseBody();
+            out.write("{\"items\":[".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            for (int i = 0; i < 990; i++) {
+                Thread.sleep(STALL_BODY.equals(how) ? 60_000 : 200);
+                out.write(' ');
+                out.flush();
+            }
+        } catch (IOException | InterruptedException e) {
+            // the client gave up, or the stub was stopped
+        } finally {
+            exchange.close();
+        }
     }
 
     /** A recorded response. */

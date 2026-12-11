@@ -373,6 +373,53 @@ class RemoteBackendContractTest {
         assertEquals(1, unavailable.size());
     }
 
+    /** A backend whose requests may take 1 s in all (the real limit is 15 s). */
+    private RemoteBackend impatientBackend() {
+        return new RemoteBackend(new ServerConnection(ServerConfig.parse(stub.url()), ServerConnection.newClient(),
+                events, "test-agent", java.time.Duration.ofSeconds(1)), NEW_YORK);
+    }
+
+    @Test
+    void aBodyThatStallsAfterTheHeadersRunsIntoTheDeadline() {
+        RemoteBackend impatient = impatientBackend();
+        stub.on("POST", "auth/login", StubServer.STALL_BODY);
+        long start = System.nanoTime();
+        ServerUnavailableException e = assertThrows(ServerUnavailableException.class,
+                () -> impatient.auth().signIn("max", "Secret123".toCharArray()));
+        long millis = (System.nanoTime() - start) / 1_000_000;
+        assertTrue(millis >= 900 && millis < 4000, "gave up after " + millis + " ms");
+        assertTrue(e.getMessage().contains("did not answer in time"), e.getMessage());
+        assertEquals(1, unavailable.size(), "the app is told (offline banner)");
+    }
+
+    @Test
+    void aBodyThatTricklesInRunsIntoTheDeadlineToo() {
+        RemoteBackend impatient = impatientBackend();
+        stub.on("POST", "auth/login", "login-200").on("GET", "source-reports?limit=500&after=0",
+                StubServer.TRICKLE_BODY);
+        Account max = impatient.auth().signIn("max", "Secret123".toCharArray()).account();
+        long start = System.nanoTime();
+        assertThrows(ServerUnavailableException.class, () -> impatient.sourceReports().list(max));
+        long millis = (System.nanoTime() - start) / 1_000_000;
+        assertTrue(millis < 4000, "a slow body does not extend the deadline: " + millis + " ms");
+        assertTrue(impatient.connection().hasSession(), "a slow server does not end the session");
+    }
+
+    @Test
+    void listsMustMoveForwardAndStaySmall() {
+        Account max = signIn();
+        stub.on("GET", "source-reports?limit=500&after=0", "source-list-stuck");
+        assertThrows(ServerUnavailableException.class, () -> backend.sourceReports().list(max),
+                "a nextAfter that does not move forward would loop for ever");
+
+        RemoteBackend small = new RemoteBackend(backend.connection(), NEW_YORK, 1);
+        stub.on("GET", "source-reports?limit=500&after=0", "source-list-after-0")
+                .on("GET", "source-reports?limit=500&after=1", "source-list-after-1");
+        assertThrows(ServerUnavailableException.class, () -> small.sourceReports().list(max),
+                "more reports than the limit");
+        assertEquals(2, backend.sourceReports().list(max).size(), "the normal limit allows them");
+    }
+
     @Test
     void theClientUsesTheSystemProxyAndShortTimeouts() {
         java.net.http.HttpClient client = ServerConnection.newClient();

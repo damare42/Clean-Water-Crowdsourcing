@@ -35,6 +35,36 @@ class ServerConfigTest {
     }
 
     @Test
+    void pathsCannotNameAnotherServer() {
+        // A path starting with "//" would become a new host when resolved: never accepted.
+        for (String bad : new String[]{"http://localhost//evil.example/", "http://127.0.0.1//10.0.0.5:8080/x",
+                "https://good.example//evil.example/", "https://good.example/a//b", "https://good.example/./x",
+                "https://good.example/a/../b", "https://good.example/..", "https://good.example/%2e%2e/x",
+                "https://good.example/a%2Fb", "https://good.example:0", "https://good.example:99999",
+                "https://good.example:65536"}) {
+            assertThrows(IllegalArgumentException.class, () -> ServerConfig.parse(bad), bad);
+        }
+        assertEquals("https://good.example:65535/a/b-c_d~e", ServerConfig.parse("https://good.example:65535/a/b-c_d~e/").url());
+        assertEquals("https://good.example:1", ServerConfig.parse("https://good.example:1").url());
+    }
+
+    @Test
+    void everyApiUrlStaysOnTheServer() {
+        ServerConfig server = ServerConfig.parse("https://good.example/water");
+        assertEquals(URI.create("https://good.example/water/api/v1/source-reports?limit=500&after=0"),
+                server.api("source-reports?limit=500&after=0"));
+        // Whatever follows api/v1/, the request stays on the configured scheme, host and port
+        // (api() also checks this before every request).
+        for (String odd : new String[]{"//evil.example/x", "https://evil.example/x", "../../../..//evil.example/x",
+                "source-reports/1?x=//evil.example"}) {
+            URI url = server.api(odd);
+            assertEquals("https", url.getScheme(), odd);
+            assertEquals("good.example", url.getHost(), odd);
+            assertEquals(-1, url.getPort(), odd);
+        }
+    }
+
+    @Test
     void theSystemPropertyIsOptionalAndCheckedToo() {
         String old = System.getProperty(ServerConfig.PROPERTY);
         try {

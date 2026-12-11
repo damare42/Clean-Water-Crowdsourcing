@@ -452,6 +452,31 @@ public class Main extends Application {
     }
 
     /**
+     * Runs a request to where the reports are kept. On this computer it runs at once, as the
+     * pages always did. On a server it runs off the UI thread (the window never waits for the
+     * network). Either way exactly one callback is then called on the FX thread.
+     *
+     * @param work the request; must not touch the UI
+     * @param onSuccess gets its result
+     * @param onFailure gets the exception it threw
+     * @param <T> the result type
+     */
+    public <T> void load(Callable<T> work, Consumer<T> onSuccess, Consumer<Throwable> onFailure) {
+        if (!getBackend().isRemote()) {
+            T result;
+            try {
+                result = work.call();
+            } catch (Exception e) {
+                onFailure.accept(e);
+                return;
+            }
+            onSuccess.accept(result);
+            return;
+        }
+        runInBackground(work, onSuccess, onFailure);
+    }
+
+    /**
      * Shows a page inside the signed-in shell (sidebar and user menu) and sets it up.
      * @param fxml the page's FXML resource, one of the {@code PAGE_*} names
      * @return the page's controller, or empty if the page could not be loaded
