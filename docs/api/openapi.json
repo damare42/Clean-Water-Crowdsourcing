@@ -20,6 +20,9 @@
     "description" : "Water source and purity reports, purity history",
     "name" : "Reports"
   }, {
+    "description" : "Accounts and the security log (Admin accounts only)",
+    "name" : "Admin"
+  }, {
     "description" : "Accounts and sessions",
     "name" : "Auth"
   }, {
@@ -27,6 +30,405 @@
     "name" : "Profile"
   } ],
   "paths" : {
+    "/api/v1/admin/accounts" : {
+      "get" : {
+        "description" : "In username order (byte-wise, ignoring case), keyset paged: pass the page's nextAfter as after for the next one. Deleted accounts are not listed.",
+        "operationId" : "accounts",
+        "parameters" : [ {
+          "description" : "Only accounts whose username comes after this one",
+          "in" : "query",
+          "name" : "after",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Page size, 1 to 200 (default 50)",
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminAccountPage"
+                }
+              }
+            },
+            "description" : "One page"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Invalid after or limit"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Only Admin accounts may manage users"
+          }
+        },
+        "summary" : "List accounts",
+        "tags" : [ "Admin" ]
+      }
+    },
+    "/api/v1/admin/accounts/{id}" : {
+      "delete" : {
+        "description" : "A soft delete: the personal fields and password are cleared, the username becomes free, and its reports keep their link (reporterId). Its sessions end at once; their next request gets 401 with reason deleted. Recorded as ACCOUNT_DELETED.",
+        "operationId" : "delete",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Deleted"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Only Admin accounts may manage users"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such account"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Your own account"
+          }
+        },
+        "summary" : "Delete an account",
+        "tags" : [ "Admin" ]
+      }
+    },
+    "/api/v1/admin/accounts/{id}/ban" : {
+      "post" : {
+        "description" : "Its sessions end at once; their next request gets 401 with reason banned. Recorded as ACCOUNT_BANNED.",
+        "operationId" : "ban",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminAccountResponse"
+                }
+              }
+            },
+            "description" : "The banned account"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Only Admin accounts may manage users"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such account"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Your own account, or banned already"
+          }
+        },
+        "summary" : "Ban an account",
+        "tags" : [ "Admin" ]
+      }
+    },
+    "/api/v1/admin/accounts/{id}/sessions/revoke" : {
+      "post" : {
+        "description" : "Ends all its sessions; their next request gets 401 with reason signed_out. Recorded as SESSION_REVOKED.",
+        "operationId" : "revokeSessions",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SessionsRevokedResponse"
+                }
+              }
+            },
+            "description" : "How many sessions were ended"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Only Admin accounts may manage users"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such account"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Your own account"
+          }
+        },
+        "summary" : "Sign an account out everywhere",
+        "tags" : [ "Admin" ]
+      }
+    },
+    "/api/v1/admin/accounts/{id}/unban" : {
+      "post" : {
+        "description" : "Recorded as ACCOUNT_UNBANNED.",
+        "operationId" : "unban",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminAccountResponse"
+                }
+              }
+            },
+            "description" : "The account, no longer banned"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Only Admin accounts may manage users"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such account"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Your own account, or not banned"
+          }
+        },
+        "summary" : "Lift a ban",
+        "tags" : [ "Admin" ]
+      }
+    },
+    "/api/v1/admin/security-log" : {
+      "get" : {
+        "description" : "Newest first, keyset paged: pass the page's nextBefore as before for the next (older) page. Events become visible in id order, so paging never skips one.",
+        "operationId" : "securityLog",
+        "parameters" : [ {
+          "description" : "Only events with a lower id (default: the newest)",
+          "in" : "query",
+          "name" : "before",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Page size, 1 to 200 (default 50)",
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SecurityLogPage"
+                }
+              }
+            },
+            "description" : "One page"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Invalid before or limit"
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Not logged in, or the session was ended by the server (see reason)"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Only Admin accounts may read the security log"
+          }
+        },
+        "summary" : "Read the security log",
+        "tags" : [ "Admin" ]
+      }
+    },
     "/api/v1/auth/csrf" : {
       "get" : {
         "description" : "Web (cookie) clients send it in X-CSRF-TOKEN with every state-changing request.",
@@ -896,6 +1298,48 @@
           }
         }
       },
+      "AdminAccountPage" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminAccountResponse"
+            }
+          },
+          "nextAfter" : {
+            "type" : "string"
+          }
+        }
+      },
+      "AdminAccountResponse" : {
+        "type" : "object",
+        "properties" : {
+          "accountType" : {
+            "type" : "string",
+            "enum" : [ "User", "Worker", "Manager", "Admin" ]
+          },
+          "banned" : {
+            "type" : "boolean"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "firstName" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "lastName" : {
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        }
+      },
       "CsrfResponse" : {
         "type" : "object",
         "properties" : {
@@ -1143,6 +1587,57 @@
           }
         }
       },
+      "SecurityLogEntry" : {
+        "type" : "object",
+        "properties" : {
+          "actorId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "actorName" : {
+            "type" : "string"
+          },
+          "detail" : {
+            "type" : "string"
+          },
+          "eventType" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "ip" : {
+            "type" : "string"
+          },
+          "occurredAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "subjectId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "subjectName" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SecurityLogPage" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SecurityLogEntry"
+            }
+          },
+          "nextBefore" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
       "SessionResponse" : {
         "type" : "object",
         "properties" : {
@@ -1155,6 +1650,15 @@
           },
           "token" : {
             "type" : "string"
+          }
+        }
+      },
+      "SessionsRevokedResponse" : {
+        "type" : "object",
+        "properties" : {
+          "revoked" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },
