@@ -6,8 +6,11 @@ import model.persistence.SecurityLogRepository;
 import model.security.SecurityEvent;
 import model.security.SecurityEventType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import server.context.CurrentRequest;
+import server.persistence.LoggedEvent;
+import server.persistence.SecurityLogReader;
 import server.persistence.ServerEventLog;
 import server.persistence.ServerEventType;
 
@@ -18,6 +21,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * The security log in PostgreSQL ({@code security_log}, append-only by trigger), for the
@@ -30,21 +34,28 @@ import java.util.Optional;
  * only keeps the last day ({@link #pruneLoginFailures}); the lockout policy only looks back
  * a few minutes, so its counts are the same as from the full log.
  */
-public final class JdbcSecurityLogRepository implements SecurityLogRepository, ServerEventLog {
+public final class JdbcSecurityLogRepository implements SecurityLogRepository, ServerEventLog, SecurityLogReader {
 
     /** How long {@code login_failures} rows are kept; far longer than any lockout window. */
     public static final java.time.Duration LOGIN_FAILURE_RETENTION = java.time.Duration.ofDays(1);
+
+    /** Makes rows commit in id order (see {@link #insertRow}). */
+    private static final long ORDER_LOCK = 0x4357_4353_4543_4c47L;
 
     private static final List<String> CORE_TYPES =
             Arrays.stream(SecurityEventType.values()).map(Enum::name).toList();
 
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
+    /** Always a transaction of its own: the retention switch never leaks into a caller's. */
+    private final TransactionTemplate ownTx;
     private final Clock clock;
 
     public JdbcSecurityLogRepository(JdbcClient jdbc, TransactionTemplate tx, Clock clock) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.tx = Objects.requireNonNull(tx, "tx");
+        this.ownTx = new TransactionTemplate(Objects.requireNonNull(tx.getTransactionManager(), "transaction manager"));
+        this.ownTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -78,27 +89,84 @@ public final class JdbcSecurityLogRepository implements SecurityLogRepository, S
                 SecurityEvent.clean(subject), SecurityEvent.clean(detail));
     }
 
+    @Override
+    public void record(SecurityEventType type, Party actor, Party subject, String detail) {
+        Objects.requireNonNull(type, "type");
+        insertFor(type.name(), actor, subject, detail);
+    }
+
+    @Override
+    public void record(ServerEventType type, Party actor, Party subject, String detail) {
+        Objects.requireNonNull(type, "type");
+        insertFor(type.name(), actor, subject, detail);
+    }
+
+    private void insertFor(String type, Party actor, Party subject, String detail) {
+        Objects.requireNonNull(actor, "actor");
+        Objects.requireNonNull(subject, "subject");
+        insertRow(clock.instant().truncatedTo(ChronoUnit.MILLIS), type, actor.id(), SecurityEvent.clean(actor.name()),
+                subject.id(), SecurityEvent.clean(subject.name()), SecurityEvent.clean(detail));
+    }
+
+    /** Links actor and subject to the account that has (or last had) their username. */
     private long insert(Instant at, String type, String actor, String subject, String detail) {
+        return insertRow(at, type, null, actor, null, subject, detail);
+    }
+
+    /**
+     * Appends one row. The transaction-scoped advisory lock makes rows commit in id order (it
+     * is held until the surrounding transaction, or this statement alone, commits), so a
+     * reader paging with {@code before} never misses a row that commits late
+     * ({@link SecurityLogReader}). Ids given are used as they are; null ones are looked up by
+     * the username key.
+     */
+    private long insertRow(Instant at, String type, UUID actorId, String actor, UUID subjectId, String subject,
+                           String detail) {
         return jdbc.sql("""
                         insert into security_log (occurred_at, event_type, actor_id, actor_name, subject_id,
                                                   subject_name, ip, detail)
-                        values (:at, :type,
-                                (select id from accounts where username_key = :actorKey
-                                 order by deleted_at desc nulls first limit 1),
-                                :actor,
-                                (select id from accounts where username_key = :subjectKey
-                                 order by deleted_at desc nulls first limit 1),
-                                :subject, cast(:ip as inet), :detail)
+                        select :at, :type,
+                               coalesce(cast(:actorId as uuid),
+                                        (select id from accounts where username_key = :actorKey
+                                         order by deleted_at desc nulls first limit 1)),
+                               :actor,
+                               coalesce(cast(:subjectId as uuid),
+                                        (select id from accounts where username_key = :subjectKey
+                                         order by deleted_at desc nulls first limit 1)),
+                               :subject, cast(:ip as inet), :detail
+                        from (select pg_advisory_xact_lock(:lock)) as ordered
                         returning id""")
+                .param("lock", ORDER_LOCK)
                 .param("at", Timestamps.of(at))
                 .param("type", type)
+                .param("actorId", actorId)
                 .param("actorKey", Validation.idKey(actor))
                 .param("actor", actor)
+                .param("subjectId", subjectId)
                 .param("subjectKey", Validation.idKey(subject))
                 .param("subject", subject)
                 .param("ip", CurrentRequest.clientIp())
                 .param("detail", detail)
                 .query(Long.class).single();
+    }
+
+    @Override
+    public List<LoggedEvent> newestFirst(long before, int limit) {
+        if (limit < 1) {
+            throw new IllegalArgumentException("Limit must be positive: " + limit);
+        }
+        return List.copyOf(jdbc.sql("""
+                        select id, occurred_at, event_type, actor_id, actor_name, subject_id, subject_name,
+                               host(ip) as ip, detail
+                        from security_log where id < :before
+                        order by id desc limit :limit""")
+                .param("before", before)
+                .param("limit", limit)
+                .query((rs, n) -> new LoggedEvent(rs.getLong("id"), Timestamps.read(rs, "occurred_at"),
+                        rs.getString("event_type"), rs.getObject("actor_id", UUID.class), rs.getString("actor_name"),
+                        rs.getObject("subject_id", UUID.class), rs.getString("subject_name"), rs.getString("ip"),
+                        rs.getString("detail")))
+                .list());
     }
 
     @Override
@@ -159,5 +227,23 @@ public final class JdbcSecurityLogRepository implements SecurityLogRepository, S
         return jdbc.sql("delete from login_failures where occurred_at < :before")
                 .param("before", Timestamps.of(before))
                 .update();
+    }
+
+    /**
+     * The security log's retention: deletes the events from before the given time, and only
+     * those. This is the only code that may delete from the log: it turns the append-only
+     * trigger's exception on ({@code cwc.retention_job = 'on'}) for its own transaction only.
+     *
+     * @return how many events were deleted
+     */
+    public int deleteEventsBefore(Instant before) {
+        Objects.requireNonNull(before, "before");
+        Integer deleted = ownTx.execute(status -> {
+            jdbc.sql("select set_config('cwc.retention_job', 'on', true)").query(String.class).single();
+            return jdbc.sql("delete from security_log where occurred_at < :before")
+                    .param("before", Timestamps.of(before))
+                    .update();
+        });
+        return deleted == null ? 0 : deleted;
     }
 }

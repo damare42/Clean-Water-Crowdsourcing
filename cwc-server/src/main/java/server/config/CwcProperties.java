@@ -24,6 +24,7 @@ public class CwcProperties {
     private final Web web = new Web();
     private final Sessions sessions = new Sessions();
     private final RateLimits rateLimits = new RateLimits();
+    private final SecurityLog securityLog = new SecurityLog();
 
     public int getPasswordIterations() {
         return passwordIterations;
@@ -51,6 +52,27 @@ public class CwcProperties {
 
     public RateLimits getRateLimits() {
         return rateLimits;
+    }
+
+    public SecurityLog getSecurityLog() {
+        return securityLog;
+    }
+
+    /** The security log's retention (the nightly maintenance job). */
+    public static class SecurityLog {
+        /** Events older than this many days are deleted every night; at least 1. */
+        private int retentionDays = 365;
+
+        public int getRetentionDays() {
+            return retentionDays;
+        }
+
+        public void setRetentionDays(int retentionDays) {
+            if (retentionDays < 1) {
+                throw new IllegalArgumentException("cwc.security-log.retention-days must be at least 1");
+            }
+            this.retentionDays = retentionDays;
+        }
     }
 
     /** Browser-facing settings. */

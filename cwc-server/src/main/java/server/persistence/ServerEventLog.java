@@ -1,5 +1,9 @@
 package server.persistence;
 
+import model.security.SecurityEventType;
+
+import java.util.UUID;
+
 /**
  * Appends server-only events ({@link ServerEventType}) to the security log, stamped with the
  * server clock and the current client address ({@link server.context.CurrentRequest}). Text
@@ -14,4 +18,31 @@ public interface ServerEventLog {
      * @param detail more information, or null
      */
     void record(ServerEventType type, String actor, String subject, String detail);
+
+    /**
+     * An account named in an event: its stable id (exact, even after its username is taken
+     * by a newer account) and the name it had.
+     *
+     * @param id   the account id, or null if there is none
+     * @param name the username ("" if none)
+     */
+    record Party(UUID id, String name) {
+    }
+
+    /**
+     * Records an administrator action on an account (P4.4), with the exact account ids, in the
+     * current transaction if there is one.
+     *
+     * @param type ACCOUNT_BANNED, ACCOUNT_UNBANNED or ACCOUNT_DELETED
+     * @param actor the administrator
+     * @param subject the account acted on
+     * @param detail more information, or null
+     */
+    void record(SecurityEventType type, Party actor, Party subject, String detail);
+
+    /**
+     * Like {@link #record(SecurityEventType, Party, Party, String)}, for a server event type
+     * (e.g. {@link ServerEventType#SESSION_REVOKED}).
+     */
+    void record(ServerEventType type, Party actor, Party subject, String detail);
 }

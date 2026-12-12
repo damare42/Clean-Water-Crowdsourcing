@@ -146,4 +146,42 @@ public final class InMemoryServerAccountRepository implements ServerAccountRepos
                 .flatMap(e -> delegate.findById(e.getKey())
                         .map(a -> new StoredAccount(id, a, delegate.isBanned(e.getKey()))));
     }
+
+    @Override
+    public synchronized List<StoredAccount> pageByUsername(String afterKey, int limit) {
+        return ids.entrySet().stream()
+                .filter(e -> afterKey == null || e.getKey().compareTo(afterKey) > 0)
+                .sorted(Map.Entry.comparingByKey())
+                .limit(limit)
+                .map(e -> findActive(e.getValue()).orElseThrow())
+                .toList();
+    }
+
+    @Override
+    public synchronized java.util.OptionalInt setBanned(UUID id, boolean banned) {
+        Optional<String> key = keyOf(id);
+        if (key.isEmpty() || !delegate.setBanned(key.get(), banned)) {
+            return java.util.OptionalInt.empty();
+        }
+        if (banned) {
+            return java.util.OptionalInt.of(sessions.revokeAllForAccount(id, Revocation.BANNED, java.time.Instant.now()));
+        }
+        sessions.clearRevocations(id, Revocation.BANNED);
+        return java.util.OptionalInt.of(0);
+    }
+
+    @Override
+    public synchronized java.util.OptionalInt delete(UUID id) {
+        Optional<String> key = keyOf(id);
+        if (key.isEmpty() || !delegate.delete(key.get())) {
+            return java.util.OptionalInt.empty();
+        }
+        ids.remove(key.get());
+        return java.util.OptionalInt.of(sessions.revokeAllForAccount(id, Revocation.DELETED, java.time.Instant.now()));
+    }
+
+    @Override
+    public void lockAdministration() {
+        // Hermetic tests run administrator actions one at a time.
+    }
 }
