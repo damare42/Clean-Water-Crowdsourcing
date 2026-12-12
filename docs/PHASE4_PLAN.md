@@ -165,8 +165,9 @@ deploy/            (P4.6) Dockerfile, compose.yaml, Caddyfile, render.yaml, fly.
   the tokens they end, so that a request with such a token gets a 401 that says why.
 - Lifting a ban forgets its reasons. Rows are pruned after 30 days.
 
-Also **`app_settings`** (key/value, V1). **`imports`** (file SHA-256, time, summary) comes
-with P4.5.
+Also **`app_settings`** (key/value, V1). **`imports`** (V4, P4.5): one row per committed
+`import-sqlite` run with the file's SHA-256 (not unique: `--force` records a file again), the
+file name, time, options, whether it was forced, and the report's counts as JSON.
 
 ### 3.4 Security model
 
@@ -763,7 +764,7 @@ two path changes:
   - Still open: no confirmation for a report filed just before signing out (unchanged).
 - **Open follow-up:** a way to make another account an administrator on a server (an admin
   endpoint or a `create-admin --additional` command, logged). Until then a second administrator
-  can only be made by SQL or through the P4.5 import.
+  can only be made by SQL or through the P4.5 import (`import-sqlite --include-admins`).
 - **Open follow-up:** show invisible characters spelled out (`Tables.revealInvisible`) in the
   report lists' reporter column and the other places outside the admin pages that show a
   username. Only accounts created before the P4.4f rule can have such a name.
@@ -782,6 +783,77 @@ two path changes:
 3. A clash produces a rename report.
 4. Re-import is refused without `--force`.
 5. The dry run writes nothing.
+
+**Status: done** (commits P4.5a–P4.5d). Notes on how it was built:
+
+- **Reading the file (untrusted input).** `server.importer.DesktopDatabase`, with sqlite-jdbc
+  in `cwc-server` only (the `cwc-core` enforcer ban stays). Before any row is read: the SQLite
+  header and the rollback-journal mode (the desktop never uses WAL), no non-empty `-journal` or
+  `-wal` next to the file (the desktop app is still open or crashed), opened read-only through a
+  `file:` URI (`mode=ro`) with extension loading off, `ATTACH` limited to 0 databases,
+  `trusted_schema` off, `query_only` on and a 64 KiB cap on any value SQLite hands over;
+  `PRAGMA quick_check`; `user_version` 1 to 3 (0 and newer versions are refused with their own
+  message); exactly the tables of that version as plain tables (no views or virtual tables;
+  indexes, triggers and SQLite's own tables allowed; triggers cannot fire because nothing is
+  written); exactly the expected columns and declared types (`table_xinfo`, so hidden and
+  generated columns are refused too).
+- **Rows** are streamed, never all loaded. Each text value is selected as `typeof`,
+  `octet_length` and the value only when it is small enough, so a 2 MB string is refused
+  without being read. Checks: types (a NaN is stored by SQLite as NULL and is refused as
+  missing), sizes (200 characters as in the server's tables, 1,000 for the hash), the core's
+  username rules including `isValidNewId` (invisible characters), the key matching the
+  username, exact enum names, `validateProfile`, phone and address without control characters
+  (a NUL would fail PostgreSQL), `banned` 0/1, report numbers in range and not repeated, finite
+  coordinates and PPM values through the core's model constructors, report times from 1970 to
+  one day after the server clock, and a password hash that `PasswordHasher` can parse (the
+  desktop always wrote `pbkdf2-sha256` with 210,000 iterations; Phase 2 briefly allowed up to
+  10,000,000, which the server refuses since 2,000,000 is its limit, so such a row is rejected
+  with that reason). A bad row becomes a report line, never an exception.
+- **All or nothing.** `ImportService` runs everything in one transaction: it first takes an
+  import advisory lock and both report number locks (always in that order; report filing waits
+  meanwhile), checks `imports` for the file's SHA-256, imports, writes the `IMPORTED` event and
+  the `imports` row, and for `--dry-run` marks the transaction rollback-only. A refusal, a file
+  that fails half-way and any database error roll everything back (exit code 1).
+- **Decisions.**
+  - `skip` (the default) holds back the clashing account's reports too, so a server user is
+    never shown as the author of someone else's reports.
+  - `rename` takes the first `name-N` (N from 2) that is free on the server and is not the
+    username of another account in the file (the file's keys are read in a first pass).
+  - `merge-by-email` compares addresses stripped and lower-cased and keeps the existing account
+    as it is; with another address it falls back to `rename` and says why. Addresses are not
+    verified, so it trusts the file.
+  - Administrators are skipped (not demoted) without `--include-admins`: importing them as
+    ordinary users would hand an account to someone the operator did not choose to import, and
+    a skipped account can be imported later with `--force --include-admins`.
+  - Reports of accounts deleted on the desktop (a hard delete there) are imported without an
+    account, under the reporter's name, as the server keeps reports of deleted accounts; such a
+    name with invisible characters is rejected.
+  - A report identical to one on the server (reporter name, time to the millisecond, place,
+    values) is skipped as a duplicate, which makes `--force` safe with `skip` and
+    `merge-by-email`.
+  - The desktop's security log is not imported: its events name desktop usernames that may be
+    renamed or merged and have no client address, and old events in the middle of the server's
+    append-only, id-ordered log would confuse its paging. The desktop file remains the record.
+    One `IMPORTED` event (actor `import-sqlite`, never linked to an account even if one has that
+    name, new `ServerEventLog.recordByTool`) carries the hash and the counts.
+  - Lockout state and sessions are not imported; accounts get the import time as `created_at`.
+- **Report.** Usernames (invisible characters spelled out, cut at 60 characters) and reasons,
+  never e-mail addresses or hashes; at most 1,000 lines per list plus a count; old to new report
+  numbers as ranges. Exit codes 0 / 1 / 2 / 3 (3: imported, but rows were rejected).
+- **Tests.** The desktop databases are written by the desktop app's own code (`AppContext`,
+  the SQLite repositories and the core services, two hashers for 210,000 and 1,000 iterations):
+  `cwc-desktop` is a test dependency of `cwc-server` with every transitive dependency excluded,
+  so no JavaFX, no reactor cycle, and nothing from it in the server jar. Hermetic: 24 tests
+  (reader: seeded file, versions 1 to 3, not SQLite, other SQLite schemas, damaged and truncated
+  files, a pending journal, WAL, hostile account and report values; the rules with an in-memory
+  store; the command's arguments, exit codes and output). `ImportSqliteIT` (8 tests, PostgreSQL):
+  the five acceptance criteria, sign-in through the API with the desktop passwords, skip,
+  rename, merge-by-email, `--include-admins`, `--force`, and a trigger failing the last purity
+  report, after which every table count is unchanged.
+- **End to end:** a database seeded with the desktop code, imported with the server jar
+  (`--dry-run` wrote nothing, the import wrote 5 accounts, 8 reports, 1 `imports` row and 1 event,
+  the repeat was refused), then the desktop app in server mode signed in as alice and as root
+  with their desktop passwords and saw the imported reports and accounts (dave still banned).
 
 ### P4.6 — Deployment configuration (nothing deployed)
 

@@ -88,7 +88,7 @@ public class ImportService {
                 Instant last = earlier.get(earlier.size() - 1).importedAt();
                 if (!options.force()) {
                     throw new ImportRefusedException("This file was already imported (" + earlier.size()
-                            + " time(s), last at " + last + "); nothing was written. Use --force to import it again.");
+                            + " time(s), last at " + last + "). Use --force to import it again.");
                 }
                 report.earlierImports(earlier.size(), last);
             }
