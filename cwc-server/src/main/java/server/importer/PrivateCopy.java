@@ -13,10 +13,15 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.HexFormat;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -28,7 +33,9 @@ import java.util.Set;
  * pipe, so nothing can stall the command), no larger than the limit, and without an
  * unfinished transaction next to it ({@code -journal} or {@code -wal}). The copy lives in a new
  * directory in the system's temporary directory, readable only by the owner, and
- * {@link #close()} deletes both (also after a failure).
+ * {@link #close()} deletes both (also after a failure). A shutdown hook deletes them too if the
+ * JVM is stopped by a signal (TERM, INT, HUP) meanwhile; only a KILL (or a power cut) can leave a
+ * copy behind, which {@link #removeStale} deletes at the next import once it is a day old.
  */
 public final class PrivateCopy implements AutoCloseable {
 
@@ -36,15 +43,18 @@ public final class PrivateCopy implements AutoCloseable {
 
     /** The largest file imported: far more than any desktop database. */
     public static final long MAX_BYTES = 1L << 30;
+    /** The name prefix of the private directories in the temporary directory. */
+    static final String PREFIX = "cwc-import-";
+    private static final Set<PosixFilePermission> OWNER_ONLY = PosixFilePermissions.fromString("rwx------");
 
-    private final Path directory;
     private final Path file;
     private final String sha256;
+    private final Deletion deletion;
 
-    private PrivateCopy(Path directory, Path file, String sha256) {
-        this.directory = directory;
+    private PrivateCopy(Path file, String sha256, Deletion deletion) {
         this.file = file;
         this.sha256 = sha256;
+        this.deletion = deletion;
     }
 
     /**
@@ -73,14 +83,14 @@ public final class PrivateCopy implements AutoCloseable {
                     + "than a desktop database");
         }
         DesktopDatabase.checkNoUnfinishedTransaction(source);
-        Path directory = createPrivateDirectory();
+        Deletion deletion = new Deletion(createPrivateDirectory());
         try {
-            Path copy = directory.resolve("desktop.db");
+            Path copy = deletion.directory.resolve("desktop.db");
             createPrivateFile(copy);
-            String sha256 = copyAndHash(source, copy, maxBytes);
-            return new PrivateCopy(directory, copy, sha256);
+            String sha256 = copyAndHash(source, copy, maxBytes, attributes.fileKey());
+            return new PrivateCopy(copy, sha256, deletion);
         } catch (RuntimeException e) {
-            delete(directory);
+            deletion.close();
             throw e;
         }
     }
@@ -99,10 +109,116 @@ public final class PrivateCopy implements AutoCloseable {
         return sha256;
     }
 
-    /** Deletes the copy and its directory. */
+    /** Deletes the copy and its directory (once; later calls do nothing). */
     @Override
     public void close() {
-        delete(directory);
+        deletion.close();
+    }
+
+    /** The shutdown hook that deletes the copy if the JVM stops first; for tests. */
+    Thread shutdownHook() {
+        return deletion.hook;
+    }
+
+    /**
+     * Deletes the directory once, from {@link #close()} or from the shutdown hook, whichever comes
+     * first; the other waits for it (synchronized), so the JVM does not exit half-way.
+     */
+    private static final class Deletion implements Runnable {
+
+        private final Path directory;
+        private final Thread hook;
+        private boolean done;
+
+        Deletion(Path directory) {
+            this.directory = directory;
+            this.hook = new Thread(this, "cwc-import-copy-cleanup");
+            try {
+                Runtime.getRuntime().addShutdownHook(hook);
+            } catch (IllegalStateException e) {
+                // Already shutting down: nothing will be imported anyway.
+                delete(directory);
+                throw new DesktopFileException("The server is shutting down", e);
+            }
+        }
+
+        @Override
+        public synchronized void run() {
+            if (!done) {
+                done = true;
+                delete(directory);
+            }
+        }
+
+        void close() {
+            run();
+            if (Thread.currentThread() != hook) {
+                try {
+                    Runtime.getRuntime().removeShutdownHook(hook);
+                } catch (IllegalStateException e) {
+                    // Shutting down: the hook runs and finds the copy deleted.
+                }
+            }
+        }
+    }
+
+    /**
+     * Deletes private copies left behind by an import that was killed: only directories in the
+     * temporary directory named {@code cwc-import-*} that are not links, belong to this user, are
+     * readable only by them and were last changed before the cutoff. Their entries are deleted
+     * without following links (a link inside is deleted itself), then the directory. Does nothing
+     * where there are no POSIX owners and permissions.
+     *
+     * @return how many directories were removed
+     */
+    public static int removeStale(Instant cutoff) {
+        return removeStale(Path.of(System.getProperty("java.io.tmpdir")), cutoff);
+    }
+
+    static int removeStale(Path temp, Instant cutoff) {
+        if (!posix()) {
+            return 0;
+        }
+        int removed = 0;
+        try (var entries = Files.newDirectoryStream(temp, PREFIX + "*")) {
+            UserPrincipal me = null;
+            for (Path entry : entries) {
+                PosixFileAttributes attributes;
+                try {
+                    attributes = Files.readAttributes(entry, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                } catch (IOException e) {
+                    continue; // gone meanwhile, or not ours to read
+                }
+                if (me == null) {
+                    me = currentUser(temp);
+                }
+                if (attributes.isDirectory() && attributes.owner().equals(me)
+                        && attributes.permissions().equals(OWNER_ONLY)
+                        && attributes.lastModifiedTime().toInstant().isBefore(cutoff)) {
+                    delete(entry);
+                    if (Files.notExists(entry, LinkOption.NOFOLLOW_LINKS)) {
+                        removed++;
+                    }
+                }
+            }
+        } catch (IOException e) {
+            LOGGER.warn("Could not look for old temporary copies in {}: {}", temp, e.getMessage());
+        }
+        if (removed > 0) {
+            LOGGER.info("Removed {} temporary cop{} left behind by an earlier import that was stopped", removed,
+                    removed == 1 ? "y" : "ies");
+        }
+        return removed;
+    }
+
+    /** This process's user: the owner of a file it creates. */
+    private static UserPrincipal currentUser(Path temp) throws IOException {
+        Path probe = Files.createTempFile(temp, PREFIX + "owner-", ".tmp");
+        try {
+            return Files.getOwner(probe, LinkOption.NOFOLLOW_LINKS);
+        } finally {
+            Files.deleteIfExists(probe);
+        }
     }
 
     private static boolean posix() {
@@ -112,9 +228,8 @@ public final class PrivateCopy implements AutoCloseable {
     private static Path createPrivateDirectory() {
         try {
             return posix()
-                    ? Files.createTempDirectory("cwc-import-",
-                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
-                    : Files.createTempDirectory("cwc-import-");
+                    ? Files.createTempDirectory(PREFIX, PosixFilePermissions.asFileAttribute(OWNER_ONLY))
+                    : Files.createTempDirectory(PREFIX);
         } catch (IOException e) {
             throw new DesktopFileException("Cannot create a temporary directory for the copy: " + e.getMessage(), e);
         }
@@ -132,7 +247,17 @@ public final class PrivateCopy implements AutoCloseable {
         }
     }
 
-    static String copyAndHash(Path source, Path target, long maxBytes) {
+    /**
+     * Copies and hashes the original, opened without following links. Right after opening, the
+     * path's attributes are read again: it must still be a regular file with the file key (device
+     * and inode) checked before, else it was swapped meanwhile and is refused. What cannot be
+     * closed in pure Java is the moment between that check and the open itself: a pipe swapped in
+     * exactly then makes the open wait for a writer (Java cannot open with O_NONBLOCK). That takes
+     * write access to the file's folder at the right instant, and the command can be stopped.
+     *
+     * @param expectedKey the file key from the first check (null where the platform has none)
+     */
+    static String copyAndHash(Path source, Path target, long maxBytes, Object expectedKey) {
         MessageDigest digest;
         try {
             digest = MessageDigest.getInstance("SHA-256");
@@ -142,6 +267,12 @@ public final class PrivateCopy implements AutoCloseable {
         try (SeekableByteChannel in = Files.newByteChannel(source,
                 Set.of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS));
              SeekableByteChannel out = Files.newByteChannel(target, StandardOpenOption.WRITE)) {
+            BasicFileAttributes opened = Files.readAttributes(source, BasicFileAttributes.class,
+                    LinkOption.NOFOLLOW_LINKS);
+            if (!opened.isRegularFile() || !Objects.equals(expectedKey, opened.fileKey())) {
+                throw new DesktopFileException("The file was replaced while it was opened: "
+                        + source.getFileName() + "; try again");
+            }
             ByteBuffer buffer = ByteBuffer.allocate(64 * 1024);
             long total = 0;
             while (in.read(buffer) > 0) {

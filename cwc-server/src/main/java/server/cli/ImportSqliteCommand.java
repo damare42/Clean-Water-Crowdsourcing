@@ -15,6 +15,8 @@ import server.importer.PrivateCopy;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -89,6 +91,8 @@ public class ImportSqliteCommand {
         Path file = arguments.file();
         String name = SecurityEvent.clean(file.getFileName() == null ? file.toString() : file.getFileName().toString());
         // The file is copied once (and hashed while copying); the copy is what is checked, imported and recorded.
+        // File times are wall-clock times, so the cutoff is too (not the server's clock).
+        PrivateCopy.removeStale(Instant.now().minus(Duration.ofDays(1)));
         try (PrivateCopy copy = PrivateCopy.of(file, maxBytes)) {
             afterCopy.accept(file, copy.file());
             return importCopy(copy, name, arguments.options());

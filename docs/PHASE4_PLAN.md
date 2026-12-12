@@ -784,7 +784,7 @@ two path changes:
 4. Re-import is refused without `--force`.
 5. The dry run writes no rows (sequence numbers may be used up).
 
-**Status: done** (commits P4.5a–P4.5d; review fixes P4.5e–P4.5i). Notes on how it was built:
+**Status: done** (commits P4.5a–P4.5d; review fixes P4.5e–P4.5k). Notes on how it was built:
 
 - **The file is copied first** (`PrivateCopy`, review fix P4.5f): the original must be a
   regular file (`NOFOLLOW_LINKS`; links, folders, devices and pipes are refused at once instead
@@ -793,6 +793,19 @@ two path changes:
   opened, imported and recorded, so a file changing during the import can no longer be recorded
   under the hash of other bytes (which would let a later re-import through). The copy is deleted
   afterwards, also after a failure.
+- **Copy clean-up and the open** (review fix P4.5j): a shutdown hook, registered as soon as the
+  private directory exists and removed by `close()`, deletes the copy when the JVM stops on
+  TERM, INT or HUP (both run the same synchronized, run-once deletion, so `close()` and the hook
+  can race). KILL cannot be caught; the README says what such a leftover is, and each run first
+  deletes this user's `cwc-import-*` directories older than a day (not links, owner-only, owned
+  by the current user; their entries deleted without following links). After opening the
+  original with `NOFOLLOW_LINKS`, its attributes are read again by path and must still be a
+  regular file with the file key (device, inode) of the first check, else it is refused as
+  replaced. Remaining window: a pipe swapped in between the first check and the open makes the
+  open itself wait for a writer, since Java cannot open with `O_NONBLOCK`; that needs write
+  access to the file's folder at that instant, and the command can still be stopped.
+  Checked live: TERM, INT and HUP during an import left nothing; KILL left one owner-only copy,
+  which the next run removed once it was older than a day.
 - **Database errors print no row data** (review fix P4.5g): a failed import prints only the
   SQLState, its class and the constraint/table name (parsed from the first line of the message
   only), never PostgreSQL's `Detail: Failing row contains (...)`, which would show password
