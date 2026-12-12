@@ -35,6 +35,8 @@ final class StubServer implements AutoCloseable {
     private final HttpServer server;
     private final Map<String, String> routes = Collections.synchronizedMap(new HashMap<>());
     private final List<Request> requests = Collections.synchronizedList(new ArrayList<>());
+    private final Map<String, java.util.concurrent.CountDownLatch> holds =
+            Collections.synchronizedMap(new HashMap<>());
 
     StubServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
@@ -60,6 +62,17 @@ final class StubServer implements AutoCloseable {
         return this;
     }
 
+    /**
+     * Like {@link #on}, but the answer waits until the returned latch is released (at most
+     * 10 seconds), so a test can act while the request is in flight.
+     */
+    java.util.concurrent.CountDownLatch hold(String method, String apiPath, String fixture) {
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        holds.put(method + " /api/v1/" + apiPath, release);
+        on(method, apiPath, fixture);
+        return release;
+    }
+
     List<Request> requests() {
         return List.copyOf(requests);
     }
@@ -79,6 +92,14 @@ final class StubServer implements AutoCloseable {
         exchange.getRequestHeaders().forEach((k, v) -> headers.put(k.toLowerCase(java.util.Locale.ROOT), v));
         requests.add(new Request(exchange.getRequestMethod(), target, headers, body));
         String fixture = routes.get(exchange.getRequestMethod() + " " + target);
+        java.util.concurrent.CountDownLatch release = holds.get(exchange.getRequestMethod() + " " + target);
+        if (release != null) {
+            try {
+                release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         if (STALL_BODY.equals(fixture) || TRICKLE_BODY.equals(fixture)) {
             misbehave(exchange, fixture);
             return;

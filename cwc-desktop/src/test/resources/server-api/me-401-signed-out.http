@@ -1,0 +1,3 @@
+401 application/problem+json
+
+{"detail":"You were signed out. Please sign in again.","status":401,"title":"Unauthorized","reason":"signed_out"}

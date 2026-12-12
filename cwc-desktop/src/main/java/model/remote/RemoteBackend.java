@@ -1,6 +1,7 @@
 package model.remote;
 
 import model.Account;
+import model.AccountSummary;
 import model.AccountType;
 import model.GeoPoint;
 import model.MonthlyAverage;
@@ -13,13 +14,17 @@ import model.WaterPurityReport;
 import model.WaterSourceCondition;
 import model.WaterSourceReport;
 import model.WaterSourceType;
+import model.client.AdminClient;
 import model.client.AuthClient;
 import model.client.Backend;
+import model.client.LogEntry;
 import model.client.ProfileClient;
 import model.client.PurityReportClient;
+import model.client.SecurityLogClient;
 import model.client.SignInResult;
 import model.client.SourceReportClient;
 import model.persistence.DataAccessException;
+import model.service.AccountService;
 import model.service.PermissionDeniedException;
 
 import java.math.BigDecimal;
@@ -34,6 +39,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -46,6 +52,8 @@ import java.util.logging.Logger;
  *     <li>400 and 409: {@link IllegalArgumentException} with the server's message (the same
  *         messages as the core's validation, so fields are highlighted as in local mode);</li>
  *     <li>403: {@link PermissionDeniedException};</li>
+ *     <li>404 from the admin API (the account was deleted meanwhile):
+ *         {@link IllegalArgumentException} with the server's message;</li>
  *     <li>401: {@link SessionEndedException} (the app returns to the sign-in page);</li>
  *     <li>429: {@link IllegalArgumentException} with the server's "try again in ..." message;</li>
  *     <li>other errors, unreachable server, unexpected answers: {@link DataAccessException}.</li>
@@ -58,13 +66,21 @@ public final class RemoteBackend implements Backend {
     static final int PAGE = 500;
     /** At most this many reports are read for one list; a server sending more is not trusted. */
     static final int MAX_ITEMS = 200_000;
+    /** Accounts or security log events per admin page ("Load more" / "Load older"). */
+    static final int ADMIN_PAGE = 100;
 
     private final ServerConnection connection;
     /** The account that registered or signed in last in this session, if any. */
     private volatile Account signedIn;
+    /**
+     * The server's account ids by username key, from the account lists: the admin API names
+     * accounts by id, the pages by username.
+     */
+    private final Map<String, String> accountIds = new ConcurrentHashMap<>();
 
     private final ZoneId zone;
     private final int maxItems;
+    private final int adminPage;
 
     /**
      * @param connection the connection to the server
@@ -82,9 +98,14 @@ public final class RemoteBackend implements Backend {
     }
 
     RemoteBackend(ServerConnection connection, ZoneId zone, int maxItems) {
+        this(connection, zone, maxItems, ADMIN_PAGE);
+    }
+
+    RemoteBackend(ServerConnection connection, ZoneId zone, int maxItems, int adminPage) {
         this.connection = Objects.requireNonNull(connection, "connection");
         this.zone = Objects.requireNonNull(zone, "zone");
         this.maxItems = maxItems;
+        this.adminPage = adminPage;
     }
 
     public ServerConnection connection() {
@@ -301,6 +322,129 @@ public final class RemoteBackend implements Backend {
         };
     }
 
+    // Administration
+
+    @Override
+    public AdminClient admin() {
+        return new AdminClient() {
+            @Override
+            public AccountPage accounts(Account viewer, String after) {
+                String query = "admin/accounts?limit=" + adminPage
+                        + (after == null ? "" : "&after=" + URLEncoder.encode(after, StandardCharsets.UTF_8));
+                ServerConnection.Response r = connection.send("GET", query, null, true);
+                if (r.status() != 200) {
+                    throw adminError(r, viewer, "load the accounts");
+                }
+                List<AccountSummary> items = new ArrayList<>();
+                for (Object item : list(r.body(), "items")) {
+                    items.add(adminAccount(asObject(item)));
+                }
+                Object next = r.body().get("nextAfter");
+                // Each page is asked for by the user ("Load more"), so a server cannot make the app loop.
+                if (next != null && !(next instanceof String text && !text.isEmpty() && !text.equals(after))) {
+                    throw unexpected(new IllegalArgumentException("nextAfter does not move forward"));
+                }
+                return new AccountPage(items, (String) next);
+            }
+
+            @Override
+            public AccountSummary setBanned(Account actor, String id, boolean banned) {
+                ServerConnection.Response r = connection.send("POST",
+                        "admin/accounts/" + accountId(id) + (banned ? "/ban" : "/unban"), null, true);
+                if (r.status() != 200) {
+                    throw adminError(r, actor, banned ? "ban the account" : "lift the ban");
+                }
+                return adminAccount(r.body());
+            }
+
+            @Override
+            public void delete(Account actor, String id) {
+                ServerConnection.Response r = connection.send("DELETE", "admin/accounts/" + accountId(id), null, true);
+                if (r.status() != 204) {
+                    throw adminError(r, actor, "delete the account");
+                }
+                accountIds.remove(Validation.idKey(id));
+            }
+
+            @Override
+            public boolean canSignOutEverywhere() {
+                return true;
+            }
+
+            @Override
+            public int signOutEverywhere(Account actor, String id) {
+                ServerConnection.Response r = connection.send("POST",
+                        "admin/accounts/" + accountId(id) + "/sessions/revoke", null, true);
+                if (r.status() != 200) {
+                    throw adminError(r, actor, "sign the account out");
+                }
+                return integer(r.body(), "revoked");
+            }
+        };
+    }
+
+    /** The server's id of a listed account; an account never listed is unknown. */
+    private String accountId(String username) {
+        String id = accountIds.get(Validation.idKey(username));
+        if (id == null) {
+            throw new IllegalArgumentException(AccountService.MSG_NO_SUCH_ACCOUNT);
+        }
+        return id;
+    }
+
+    private AccountSummary adminAccount(Map<String, Object> json) {
+        try {
+            String id = text(json, "id");
+            java.util.UUID.fromString(id);
+            AccountSummary summary = new AccountSummary(text(json, "username"),
+                    AccountType.valueOf(text(json, "accountType")), optionalText(json, "firstName"),
+                    optionalText(json, "lastName"), optionalText(json, "email"),
+                    Boolean.TRUE.equals(json.get("banned")));
+            accountIds.put(Validation.idKey(summary.id()), id);
+            return summary;
+        } catch (IllegalArgumentException e) {
+            throw unexpected(e);
+        }
+    }
+
+    @Override
+    public SecurityLogClient securityLog() {
+        return (viewer, before) -> {
+            ServerConnection.Response r = connection.send("GET", "admin/security-log?limit=" + adminPage
+                    + (before == null ? "" : "&before=" + before), null, true);
+            if (r.status() != 200) {
+                throw adminError(r, viewer, "load the security log");
+            }
+            List<LogEntry> items = new ArrayList<>();
+            for (Object item : list(r.body(), "items")) {
+                items.add(logEntry(asObject(item)));
+            }
+            Object next = r.body().get("nextBefore");
+            Long nextBefore = next == null ? null : asLong(next);
+            if (nextBefore != null && (nextBefore < 1 || (before != null && nextBefore >= before))) {
+                throw unexpected(new IllegalArgumentException("nextBefore does not move back"));
+            }
+            return new SecurityLogClient.LogPage(items, nextBefore);
+        };
+    }
+
+    static LogEntry logEntry(Map<String, Object> json) {
+        try {
+            return new LogEntry(asLong(json.get("id")), Instant.parse(text(json, "occurredAt")),
+                    text(json, "eventType"), optionalText(json, "actorName"), optionalText(json, "subjectName"),
+                    optionalText(json, "ip"), optionalText(json, "detail"));
+        } catch (IllegalArgumentException | java.time.DateTimeException e) {
+            throw unexpected(e);
+        }
+    }
+
+    private static RuntimeException adminError(ServerConnection.Response r, Account actor, String action) {
+        if (r.status() == 404) {
+            return new IllegalArgumentException(r.detail().orElse(AccountService.MSG_NO_SUCH_ACCOUNT));
+        }
+        return denialOrUserError(r, actor, Permission.MANAGE_USERS, action);
+    }
+
     /**
      * Reads every page of a list. The server must move forward ({@code nextAfter} greater than
      * the last {@code after}) and may send at most {@code maxItems} reports in all; otherwise
@@ -459,6 +603,13 @@ public final class RemoteBackend implements Backend {
     private static int asInt(Object value) {
         if (value instanceof Double d && d == Math.rint(d) && d >= Integer.MIN_VALUE && d <= Integer.MAX_VALUE) {
             return d.intValue();
+        }
+        throw unexpected(new IllegalArgumentException("not a whole number"));
+    }
+
+    private static long asLong(Object value) {
+        if (value instanceof Double d && d == Math.rint(d) && Math.abs(d) <= (double) (1L << 53)) {
+            return d.longValue();
         }
         throw unexpected(new IllegalArgumentException("not a whole number"));
     }

@@ -88,8 +88,11 @@ public class Main extends Application {
     /** the main container for the application window */
     private Stage stage;
     private AppContext context;
-    /** Where accounts and reports are: this computer (the context's database) or a server. */
-    private Backend backend;
+    /**
+     * Where accounts and reports are: this computer (the context's database) or a server.
+     * Volatile: background work checks that its backend is still the current one.
+     */
+    private volatile Backend backend;
     /** The server last chosen or given with -Dcwc.server.url, if any. */
     private ServerConfig knownServer;
     /** The page shown in the shell, so "Retry" can show it again. */
@@ -103,7 +106,12 @@ public class Main extends Application {
     private Page shownPage;
     /** The sidebar frame of the signed-in pages; null while nobody is signed in. */
     private ShellController shell;
-    /** Runs slow work (password hashing) off the FX thread, one job at a time. */
+    /**
+     * Runs the current backend's slow work (password hashing, server requests) off the FX
+     * thread, one job at a time and in order, so a sign-out always runs before the next
+     * sign-in. Each backend has its own: when another backend is chosen, the old one's
+     * queue finishes (its answers are dropped) and then signs out, without delaying the new one.
+     */
     private ExecutorService background;
     /**
      * Runs location lookups (network calls of a few seconds at most), so they never
@@ -137,11 +145,7 @@ public class Main extends Application {
         if (backend == null) {
             backend = initialBackend();
         }
-        background = Executors.newSingleThreadExecutor(runnable -> {
-            Thread thread = new Thread(runnable, "cwc-background");
-            thread.setDaemon(true);
-            return thread;
-        });
+        background = newBackgroundWorker();
         locationLookups = Executors.newSingleThreadExecutor(runnable -> {
             Thread thread = new Thread(runnable, "cwc-location");
             thread.setDaemon(true);
@@ -244,13 +248,14 @@ public class Main extends Application {
     @Override
     public void stop() {
         session.next();
+        if (background != null) {
+            // Queued requests are no longer wanted; the sign-out below still runs.
+            background.shutdownNow();
+            background = null;
+        }
         if (backend != null) {
             closeBackend(backend);
             backend = null;
-        }
-        if (background != null) {
-            background.shutdownNow();
-            background = null;
         }
         if (locationLookups != null) {
             locationLookups.shutdownNow();
@@ -318,8 +323,19 @@ public class Main extends Application {
     }
 
     private Backend remoteBackend(ServerConfig server) {
-        return new RemoteBackend(new ServerConnection(server, ServerConnection.newClient(), serverEvents,
+        ConnectionEvents events = new ConnectionEvents();
+        RemoteBackend remote = new RemoteBackend(new ServerConnection(server, ServerConnection.newClient(), events,
                 AppContext.USER_AGENT));
+        events.owner = remote;
+        return remote;
+    }
+
+    private static ExecutorService newBackgroundWorker() {
+        return Executors.newSingleThreadExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "cwc-background");
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 
     /**
@@ -342,10 +358,15 @@ public class Main extends Application {
 
     private void switchBackend(Backend next, String mode) {
         session.next();
-        if (backend != null) {
-            closeBackend(backend);
-        }
+        Backend old = backend;
+        ExecutorService oldWorker = background;
         backend = next;
+        if (oldWorker != null) {
+            background = newBackgroundWorker();
+            retire(old, oldWorker);
+        } else if (old != null) {
+            closeBackend(old);
+        }
         try {
             context.getSettings().put(SETTING_MODE, mode);
             if (knownServer != null) {
@@ -358,6 +379,17 @@ public class Main extends Application {
             stage.setTitle(title());
         }
         LOGGER.log(Level.INFO, "Reports are now kept: {0}", backend.describe());
+    }
+
+    /**
+     * Ends a backend that is no longer used: its sign-out is queued after its pending work,
+     * which then finishes on its own (the answers are dropped, see {@link #runInBackground}).
+     */
+    private static void retire(Backend old, ExecutorService worker) {
+        if (old != null) {
+            worker.execute(old::close);
+        }
+        worker.shutdown();
     }
 
     /**
@@ -382,16 +414,33 @@ public class Main extends Application {
         return backend != null && backend.isRemote() ? APP_TITLE + " \u2013 " + backend.describe() : APP_TITLE;
     }
 
-    /** What the server connection tells the app; hands everything to the UI thread. */
-    private final ServerEvents serverEvents = new ServerEvents() {
+    /**
+     * What one server connection tells the app; hands everything to the UI thread, and drops
+     * it there unless that connection's backend is still the current one (a late answer from
+     * a server no longer used must not end the new session or show its banner).
+     */
+    private final class ConnectionEvents implements ServerEvents {
+        /** The backend of the connection; set once it exists. */
+        private volatile Backend owner;
+
+        private void onFxThread(Runnable action) {
+            Platform.runLater(() -> {
+                if (owner != null && owner == backend) {
+                    action.run();
+                } else {
+                    LOGGER.log(Level.FINE, "Dropped an event from a server connection no longer used");
+                }
+            });
+        }
+
         @Override
         public void sessionEnded(String message) {
-            Platform.runLater(() -> Main.this.sessionEnded(message));
+            onFxThread(() -> Main.this.sessionEnded(message));
         }
 
         @Override
         public void serverUnavailable(String message) {
-            Platform.runLater(() -> {
+            onFxThread(() -> {
                 if (shell != null) {
                     shell.showServerProblem(message, Main.this::retryPage);
                 }
@@ -400,13 +449,13 @@ public class Main extends Application {
 
         @Override
         public void serverAvailable() {
-            Platform.runLater(() -> {
+            onFxThread(() -> {
                 if (shell != null) {
                     shell.hideServerProblem();
                 }
             });
         }
-    };
+    }
 
     /**
      * The server ended the session (expired, banned, deleted, password changed elsewhere):
@@ -439,8 +488,9 @@ public class Main extends Application {
     public Account getLoggedAccount() { return loggedAccount;}
 
     /**
-     * Runs work on a background thread in a {@link Task}. Exactly one of the
-     * callbacks is then called on the FX thread.
+     * Runs work on the current backend's background thread in a {@link Task}. Exactly one of
+     * the callbacks is then called on the FX thread, unless another backend is chosen before
+     * the work starts: then it is skipped and neither is called.
      *
      * @param work the work; must not touch the UI
      * @param onSuccess gets the result of the work
@@ -449,9 +499,16 @@ public class Main extends Application {
      */
     public <T> void runInBackground(Callable<T> work, Consumer<T> onSuccess,
                                     Consumer<Throwable> onFailure) {
+        Backend owner = backend;
         Task<T> task = new Task<>() {
             @Override
             protected T call() throws Exception {
+                if (owner != backend) {
+                    // Another backend was chosen since: this work belongs to the old one, and
+                    // must not run against the new one. Neither callback runs.
+                    cancel(false);
+                    return null;
+                }
                 return work.call();
             }
         };
@@ -650,9 +707,6 @@ public class Main extends Application {
      * Shows the administrator's account list.
      */
     public void gotoAccounts() {
-        if (adminOnServer()) {
-            return;
-        }
         showPage(PAGE_ACCOUNTS);
     }
 
@@ -660,28 +714,7 @@ public class Main extends Application {
      * Shows the security log.
      */
     public void gotoSecurityLog() {
-        if (adminOnServer()) {
-            return;
-        }
         showPage(PAGE_SECURITY_LOG);
-    }
-
-    /** Shown when an administration page is asked for in server mode. */
-    public static final String MSG_ADMIN_NOT_AVAILABLE =
-            "Administration is not available on a server yet; use the server's create-admin and database tools.";
-
-    /**
-     * In server mode the administration pages are not available yet (they come with the
-     * server's admin API): says so instead of showing this computer's accounts.
-     *
-     * @return true if the page must not be shown
-     */
-    private boolean adminOnServer() {
-        if (backend == null || !backend.isRemote()) {
-            return false;
-        }
-        showToast(MSG_ADMIN_NOT_AVAILABLE);
-        return true;
     }
 
     /**

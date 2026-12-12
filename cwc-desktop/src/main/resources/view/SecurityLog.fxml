@@ -53,8 +53,17 @@
                   <TableColumn fx:id="typeColumn" minWidth="170" prefWidth="180" text="Event" />
                   <TableColumn fx:id="actorColumn" minWidth="70" prefWidth="80" text="By" />
                   <TableColumn fx:id="subjectColumn" minWidth="80" prefWidth="90" text="Account" />
+                  <TableColumn fx:id="addressColumn" minWidth="90" prefWidth="110" text="Address" visible="false" />
                   <TableColumn fx:id="detailColumn" minWidth="140" prefWidth="140" text="Detail" />
          </columns>
       </TableView>
+      <HBox alignment="CENTER">
+         <children>
+            <Button fx:id="loadOlderButton" managed="false" minWidth="-Infinity" mnemonicParsing="false" onAction="#loadOlderPressed" styleClass="button-outlined" text="Load older" visible="false">
+               <graphic><FontIcon iconLiteral="mdoal-expand_more" /></graphic>
+               <tooltip><Tooltip text="Show the next older events" /></tooltip>
+            </Button>
+         </children>
+      </HBox>
    </children>
 </VBox>

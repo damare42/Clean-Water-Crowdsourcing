@@ -1,0 +1,3 @@
+404 application/problem+json
+
+{"detail":"There is no such account","status":404,"title":"Not Found"}

@@ -1,0 +1,3 @@
+200 application/json
+
+{"id":"cf6d000b-c2df-4bca-9796-0c735b7ab002","username":"alice","accountType":"Worker","firstName":"Alice","lastName":"Smith","email":"alice@example.org","banned":false}
