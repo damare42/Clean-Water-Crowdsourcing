@@ -764,6 +764,9 @@ two path changes:
 - **Open follow-up:** a way to make another account an administrator on a server (an admin
   endpoint or a `create-admin --additional` command, logged). Until then a second administrator
   can only be made by SQL or through the P4.5 import.
+- **Open follow-up:** show invisible characters spelled out (`Tables.revealInvisible`) in the
+  report lists' reporter column and the other places outside the admin pages that show a
+  username. Only accounts created before the P4.4f rule can have such a name.
 - **Remote flow check:** alice is now banned and unbanned through the API by an administrator
   instance (`ada`), which also signs bob out everywhere (he returns to sign-in with the
   signed-out message) and pages a security log of 160 events with "Load older" while the others
