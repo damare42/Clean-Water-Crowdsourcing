@@ -86,7 +86,7 @@ deploy/            (P4.6) Dockerfile, compose.yaml, Caddyfile, render.yaml, fly.
   use `java.base` and `java.logging`):
   - `Backend` (local or remote), with `AuthClient`, `ProfileClient`, `SourceReportClient` and
     `PurityReportClient` (reports and history);
-  - `AdminClient` and `SecurityLogClient` follow in P4.4.
+  - `AdminClient` and `SecurityLogClient` (P4.4).
   - The **local** implementation (`LocalBackend`) wraps today's services on the `AppContext`.
   - The **remote** implementation (`model.remote.RemoteBackend`) uses `java.net.http` with the
     session token.
@@ -289,15 +289,17 @@ are exact, and enum values are the core constant names (`User`, `Well`, `Potable
   without reports are left out, and `count` is the total of `reports`. The database first
   narrows the year's reports to `BoundingBox.around(center, radiusKm)`.
 
-**Admin** (`MANAGE_USERS`; planned for P4.4, not built yet)
+**Admin** (`MANAGE_USERS`; built in P4.4; 403 for other accounts, 404 for an unknown,
+deleted or malformed id, 409 for the administrator's own account or a ban state that does not
+apply)
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/admin/accounts` | `?after&limit` |
+| GET | `/admin/accounts` | `?after&limit` (keyset on the username key, limit 1–200, default 50) |
 | POST | `/admin/accounts/{id}/ban` | revokes sessions |
 | POST | `/admin/accounts/{id}/unban` | |
 | DELETE | `/admin/accounts/{id}` | soft delete + revoke |
-| POST | `/admin/accounts/{id}/sessions/revoke` | |
+| POST | `/admin/accounts/{id}/sessions/revoke` | reason `signed_out`; returns `{revoked}` |
 | GET | `/admin/security-log` | `?before=<id>&limit≤200` (newest first, keyset) |
 
 **Ops**
@@ -501,7 +503,7 @@ two path changes:
   as on the desktop. `login_failures` holds the failed logins of the last day (written in the
   same transaction as the log entry, pruned daily) and answers the failure counts.
 - **Ban and delete** revoke the account's sessions in the same SQL statement
-  (`ServerAccountRepository`); the admin endpoints that call them come with P4.4.
+  (`ServerAccountRepository`); the admin endpoints (P4.4) call them by account id.
 - **Extra event type** `PASSWORD_CHANGED`, next to `SESSION_REVOKED`, `RATE_LIMITED` and
   `IMPORTED`. These server-only types are not added to the core's `SecurityEventType`, so the
   desktop's SQLite schema is unchanged.
@@ -602,8 +604,8 @@ two path changes:
   `java.net.http`.
   - The remote client cannot live in the core, which is limited to `java.base` and
     `java.logging`.
-  - `AdminClient` and `SecurityLogClient` come with P4.4. Until then the admin pages are hidden
-    in server mode (and refused with a notice if reached anyway).
+  - `AdminClient` and `SecurityLogClient` came with P4.4; until then the admin pages were
+    refused in server mode.
 - **No new dependency.** JSON is parsed with the app's own strict `model.geo.JsonReader` and
   written by a small builder that never turns a password into a `String`.
 - **Connection:**
@@ -649,7 +651,7 @@ two path changes:
   - **Busy buttons:** while a report is being filed, its Submit button is disabled and says
     "Sending…". The profile's Save and the history's Show buttons are disabled while their
     request runs, and the server choice is locked while signing in.
-- **Open follow-ups (for P4.4):**
+- **Follow-ups (the first two were done in P4.4):**
   - **Events from an old connection:** `Main.serverEvents` is shared by every connection, so after a
     mode switch an old connection's late "unavailable" or 401 (e.g. a sign-out still running after
     `closeBackend`'s 2 s wait) can show the offline banner over, or end, a new local session.
@@ -693,6 +695,61 @@ two path changes:
 2. Retention deletes only events older than N days, and only from the job; a manual `DELETE` fails.
 3. Paging has no duplicates or gaps under concurrent inserts.
 4. Every admin action is logged with actor id and IP.
+
+**Status: done** (commits P4.4a–P4.4e). Notes on how it was built:
+- **Persistence (P4.4a):** `ServerAccountRepository` gained a keyset page by username key
+  (byte-wise, `collate "C"`), ban/unban and soft delete by account id, and an advisory
+  administration lock. Ban and delete reuse the P4.1 statements, which now also report how many
+  sessions ended. Admin events record actor id, subject id and client address
+  (`ServerEventLog.Party`).
+- **No gaps when paging the log:** every insert into `security_log` first takes a
+  transaction-scoped advisory lock, so rows commit in id order and a reader paging with
+  `before` never misses a row that commits late. An IT with six concurrent writers (holding
+  their rows uncommitted for a while) checks every walk from the newest page down against the
+  table; without the lock it finds gaps.
+- **Retention:** folded into the nightly `MaintenanceJob` (03:17, `cwc.maintenance.cron`) with
+  the existing prunes; each step runs on its own. `cwc.security-log.retention-days` (default
+  365, at least 1; `CWC_SECURITY_LOG_RETENTION_DAYS`). The delete runs in a transaction of its
+  own (`REQUIRES_NEW`) that sets `cwc.retention_job` with `set_config(..., true)`, so the
+  setting ends with it; an IT on one shared connection shows a manual `DELETE`, `TRUNCATE` and
+  `UPDATE` still fail before and after the job.
+- **API (P4.4b):** `AdminService` checks `MANAGE_USERS` (denials are logged and throttled as
+  elsewhere), refuses self-actions with the core's messages (409), then takes the
+  administration lock, checks the administrator again (still active, unbanned, Admin) and acts.
+  So two administrators cannot ban or delete each other at the same moment (an IT races them),
+  and one usable administrator always remains; the core has no separate "last admin" rule.
+  `already banned` / `not banned` are 409; an unknown, deleted or malformed id is 404.
+  Events: `ACCOUNT_BANNED`, `ACCOUNT_UNBANNED`, `ACCOUNT_DELETED` (core types) and
+  `SESSION_REVOKED` (server type), with "N session(s) signed out" in the detail.
+- **Password change no longer logs a login (P4.4c):** it used the core's `authenticate`,
+  which records `LOGIN_SUCCESS`. The core now has `AuthService.verifyPassword`, with the same
+  lockout, failure counting and ban rules but no success event. (The other P4.1 question, the
+  profile update, already goes by the session's account id on the server.)
+- **Desktop (P4.4d):** `model.client.AdminClient` and `SecurityLogClient` with local and
+  remote implementations. Locally each is one page of the core services, so the pages look as
+  before. On a server the accounts page loads 100 at a time ("Load more") and offers "Sign out
+  everywhere"; the security log loads 100 at a time ("Load older") and shows the client address.
+  Rows of the log are `model.client.LogEntry` (type kept as text, so server-only types show
+  with readable labels). The remote client remembers the server's account ids from the lists;
+  404 and 409 become messages on the page, 403 a permission denial. All requests go through
+  `Main.load` (session-generation guard). Contract tests use responses recorded from the real
+  admin API.
+- **P4.3 follow-ups:**
+  - **Events per connection:** each server connection gets its own events object, which drops
+    an event on the UI thread unless that connection's backend is still the current one.
+  - **Token cleared only if unchanged:** on a 401, `ServerConnection` forgets the token (and
+    tells the app) only if it is still the token that request carried, by compare-and-set; a
+    late refusal of an earlier session leaves a newer one alone (contract test).
+  - **Executor per backend:** each backend gets its own single background thread, so its
+    requests stay in order (a sign-out always runs before the next sign-in). Choosing another
+    backend queues the old one's sign-out after its pending work and shuts its thread down, so
+    a stalled server no longer delays the new backend. Work queued for an old backend is
+    skipped (neither callback runs) instead of running against the new one.
+  - Still open: no confirmation for a report filed just before signing out (unchanged).
+- **Remote flow check:** alice is now banned and unbanned through the API by an administrator
+  instance (`ada`), which also signs bob out everywhere (he returns to sign-in with the
+  signed-out message) and pages a security log of 160 events with "Load older" while the others
+  write events: strictly newest first, no duplicates, no gaps.
 
 ### P4.5 — SQLite import
 
