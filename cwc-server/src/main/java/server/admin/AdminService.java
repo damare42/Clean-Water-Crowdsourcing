@@ -98,6 +98,17 @@ public class AdminService {
     }
 
     /**
+     * Checks that the session may administer, before anything about the request is looked
+     * at: a request's parameters are only checked (400, 404) for administrators, and every
+     * other account gets 403, recorded like the other denials.
+     *
+     * @throws PermissionDeniedException without {@link Permission#MANAGE_USERS}
+     */
+    public void requireAdministrator(CurrentSession viewer) {
+        access.require(viewer, Permission.MANAGE_USERS);
+    }
+
+    /**
      * @param after the {@code nextAfter} of the previous page, or null for the first
      * @param limit 1 to {@link #MAX_PAGE}
      * @throws PermissionDeniedException without {@link Permission#MANAGE_USERS}

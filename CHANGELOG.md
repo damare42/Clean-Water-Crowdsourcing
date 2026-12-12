@@ -31,8 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Load more" / "Load older", "Sign out everywhere" and the client address. A nightly job
   deletes security log events older than `cwc.security-log.retention-days` (default 365); it
   is the only code allowed to delete from the log.
+- New usernames may not contain invisible characters (Unicode format characters such as
+  text-direction controls and zero-width spaces, or control characters), on the desktop and
+  on the server; existing accounts with such names can still sign in, and the admin tables show
+  the characters spelled out.
 
 ### Changed
+- The admin API checks the Admin permission before it looks at the request's parameters, so
+  every other account gets 403 (and a security log entry), never 400 or 404.
 - Changing the password on the server no longer records a "Login succeeded" event
   (new core method `AuthService.verifyPassword`).
 - Desktop server mode: a late refusal of an earlier session no longer ends a newer one; events

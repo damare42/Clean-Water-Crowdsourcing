@@ -696,7 +696,7 @@ two path changes:
 3. Paging has no duplicates or gaps under concurrent inserts.
 4. Every admin action is logged with actor id and IP.
 
-**Status: done** (commits P4.4a–P4.4e). Notes on how it was built:
+**Status: done** (commits P4.4a–P4.4f). Notes on how it was built:
 - **Persistence (P4.4a):** `ServerAccountRepository` gained a keyset page by username key
   (byte-wise, `collate "C"`), ban/unban and soft delete by account id, and an advisory
   administration lock. Ban and delete reuse the P4.1 statements, which now also report how many
@@ -716,11 +716,26 @@ two path changes:
 - **API (P4.4b):** `AdminService` checks `MANAGE_USERS` (denials are logged and throttled as
   elsewhere), refuses self-actions with the core's messages (409), then takes the
   administration lock, checks the administrator again (still active, unbanned, Admin) and acts.
-  So two administrators cannot ban or delete each other at the same moment (an IT races them),
-  and one usable administrator always remains; the core has no separate "last admin" rule.
+  So two administrators cannot ban or delete each other at the same moment (an IT races them).
+  **One usable administrator always remains** because administrators cannot ban, delete or sign
+  out their own account (409), and the acting administrator is checked again under the lock.
+  There is no separate "last admin" rule (neither in the core nor on the server): one
+  administrator can still delete or ban every other administrator, by design.
   `already banned` / `not banned` are 409; an unknown, deleted or malformed id is 404.
   Events: `ACCOUNT_BANNED`, `ACCOUNT_UNBANNED`, `ACCOUNT_DELETED` (core types) and
   `SESSION_REVOKED` (server type), with "N session(s) signed out" in the detail.
+- **Review follow-ups (P4.4f):**
+  - **Permission first:** every admin handler checks `MANAGE_USERS` before it looks at its
+    path or query parameters, so other accounts get 403 (recorded and throttled like the other
+    denials) even for a malformed id or a bad `limit`, `after` or `before`; only
+    administrators get 400 or 404.
+  - **No invisible characters in new usernames:** the core's `Validation.isValidNewId` refuses
+    Unicode format characters (category Cf: bidi controls such as U+202E, zero-width space and
+    joiners, the byte order mark) and control characters at registration and administrator
+    creation, on the desktop and on the server (400 with
+    `Validation.MSG_INVISIBLE_ID`). Login and loading use the old rule, so existing accounts
+    with such names still sign in. The desktop's admin tables, confirmations and security log
+    view show such characters spelled out (`<U+202E>`).
 - **Password change no longer logs a login (P4.4c):** it used the core's `authenticate`,
   which records `LOGIN_SUCCESS`. The core now has `AuthService.verifyPassword`, with the same
   lockout, failure counting and ban rules but no success event. (The other P4.1 question, the

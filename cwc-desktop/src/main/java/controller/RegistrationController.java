@@ -86,6 +86,7 @@ public class RegistrationController implements Initializable, Page {
         passwordHelp.setText("At least " + Validation.MIN_PASSWORD_LENGTH + " letters or digits");
         WelcomeController.responsiveHero(registerPage, hero, compactBrand);
         fieldErrors.on(Validation.MSG_INVALID_ID, id)
+                .on(Validation.MSG_INVISIBLE_ID, id)
                 .on(Validation.MSG_ID_TAKEN, id)
                 .on(Validation.MSG_ACCOUNT_TYPE_REQUIRED, accountTypeBox)
                 .on(Validation.MSG_INVALID_NAME, firstname, lastname)

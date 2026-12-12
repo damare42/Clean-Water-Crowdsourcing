@@ -68,11 +68,11 @@ public class SecurityLogController implements Initializable, Page {
         Tables.column(timeColumn, LogEntry::occurredAt, t -> TIME_FORMAT.format(t.atZone(zone)));
         Tables.badgeColumn(typeColumn, Function.identity(), LogEntry::label, Badges::styleOf);
         typeColumn.setComparator(Comparator.comparing(LogEntry::label));
-        Tables.column(actorColumn, LogEntry::actor, Function.identity());
-        Tables.column(subjectColumn, LogEntry::subject, Function.identity());
+        Tables.column(actorColumn, LogEntry::actor, Tables::revealInvisible);
+        Tables.column(subjectColumn, LogEntry::subject, Tables::revealInvisible);
         Tables.column(addressColumn, LogEntry::address, Function.identity());
         // Details can be long: they wrap (the row grows) rather than being cut off.
-        Tables.wrappingColumn(detailColumn, LogEntry::detail, Function.identity());
+        Tables.wrappingColumn(detailColumn, LogEntry::detail, Tables::revealInvisible);
         Tables.style(eventTable);
         eventTable.setItems(FXCollections.observableArrayList());
         showLoadOlder(false);

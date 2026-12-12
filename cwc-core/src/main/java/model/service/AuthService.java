@@ -307,10 +307,10 @@ public final class AuthService {
 
     /**
      * @param id the account id to check
-     * @return true if the id is valid and no account has it (ignoring case)
+     * @return true if the id is valid for a new account and no account has it (ignoring case)
      */
     public boolean isIdAvailable(String id) {
-        return Validation.isValidId(id) && !accounts.existsById(id);
+        return Validation.isValidNewId(id) && !accounts.existsById(id);
     }
 
     /**

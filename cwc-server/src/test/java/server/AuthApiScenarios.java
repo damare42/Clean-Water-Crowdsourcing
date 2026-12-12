@@ -4,6 +4,7 @@ import model.Account;
 import model.AccountType;
 import model.Validation;
 import model.persistence.SecurityLogRepository;
+import model.security.PasswordHasher;
 import model.security.SecurityEventType;
 import model.service.AccountService;
 import model.service.LoginResult;
@@ -60,6 +61,8 @@ abstract class AuthApiScenarios {
     protected SessionRepository sessions;
     @Autowired
     protected SecurityLogRepository securityLog;
+    @Autowired
+    protected PasswordHasher hasher;
 
     /** Passwords and tokens used by the test, which must never appear in the output. */
     protected final List<String> secrets = new ArrayList<>();
@@ -126,6 +129,24 @@ abstract class AuthApiScenarios {
     }
 
     // 1. Register, login, logout
+
+    @Test
+    void usernamesWithInvisibleCharactersAreRefusedButOldOnesStillSignIn() {
+        for (String name : List.of("ro‮ot", "bo​b", "﻿eve", "jo‍hn")) {
+            Response r = desktop().post("/api/v1/auth/register", json("username", name, "accountType", "User",
+                    "firstName", "Alice", "lastName", "Smith", "email", "spoof@example.org", "password", PASSWORD));
+            assertEquals(400, r.status(), r::toString);
+            assertEquals(Validation.MSG_INVISIBLE_ID, r.detail());
+            assertTrue(accounts.findUuid(name).isEmpty(), "nothing stored");
+        }
+        // An account created before the rule (e.g. imported) can still sign in.
+        String old = "ma​x";
+        accounts.add(Account.create(AccountType.User, old, "Old", "Name", "old@example.org"),
+                hasher.hash(PASSWORD.toCharArray()));
+        Response login = login(desktop(), old, PASSWORD);
+        assertEquals(200, login.status(), login::toString);
+        assertEquals(old, login.json().path("account").path("username").asString());
+    }
 
     @Test
     void desktopRegisterLoginLogout() {

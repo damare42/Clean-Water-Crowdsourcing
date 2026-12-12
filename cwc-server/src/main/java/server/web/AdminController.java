@@ -31,7 +31,8 @@ import java.util.regex.Pattern;
 /**
  * The administrators' API ({@code /api/v1/admin}, {@code MANAGE_USERS}): accounts, ban,
  * unban, delete, "sign out everywhere" and the security log. Other account types get 403
- * (recorded in the security log). An unknown or deleted account is 404; acting on oneself,
+ * (recorded in the security log), whatever their parameters: the permission is checked
+ * before anything else. For administrators, an unknown, deleted or malformed id is 404; acting on oneself,
  * banning a banned account or unbanning one that is not banned is 409. Every action is
  * recorded in the security log with the administrator's and the account's ids and the
  * client address.
@@ -68,6 +69,7 @@ public class AdminController {
                               @RequestParam(required = false) String after,
                               @Parameter(description = "Page size, 1 to 200 (default 50)")
                               @RequestParam(required = false) String limit) {
+        admin.requireAdministrator(session);
         if (after != null && (!InputRules.isPlainText(after) || after.isEmpty() || after.length() > InputRules.MAX_TEXT)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, MSG_AFTER);
         }
@@ -84,6 +86,7 @@ public class AdminController {
     @ApiResponse(responseCode = "409", description = "Your own account, or banned already")
     AdminAccountResponse ban(@Parameter(hidden = true) @AuthenticationPrincipal CurrentSession session,
                              @PathVariable String id) {
+        admin.requireAdministrator(session);
         return AdminAccountResponse.of(refusals(() -> admin.ban(session, accountId(id))));
     }
 
@@ -95,6 +98,7 @@ public class AdminController {
     @ApiResponse(responseCode = "409", description = "Your own account, or not banned")
     AdminAccountResponse unban(@Parameter(hidden = true) @AuthenticationPrincipal CurrentSession session,
                                @PathVariable String id) {
+        admin.requireAdministrator(session);
         return AdminAccountResponse.of(refusals(() -> admin.unban(session, accountId(id))));
     }
 
@@ -109,6 +113,7 @@ public class AdminController {
     @ApiResponse(responseCode = "409", description = "Your own account")
     ResponseEntity<Void> delete(@Parameter(hidden = true) @AuthenticationPrincipal CurrentSession session,
                                 @PathVariable String id) {
+        admin.requireAdministrator(session);
         refusals(() -> {
             admin.delete(session, accountId(id));
             return Boolean.TRUE;
@@ -126,6 +131,7 @@ public class AdminController {
     @ApiResponse(responseCode = "409", description = "Your own account")
     SessionsRevokedResponse revokeSessions(@Parameter(hidden = true) @AuthenticationPrincipal CurrentSession session,
                                            @PathVariable String id) {
+        admin.requireAdministrator(session);
         return new SessionsRevokedResponse(refusals(() -> admin.revokeSessions(session, accountId(id))));
     }
 
@@ -141,6 +147,7 @@ public class AdminController {
                                 @RequestParam(required = false) String before,
                                 @Parameter(description = "Page size, 1 to 200 (default 50)")
                                 @RequestParam(required = false) String limit) {
+        admin.requireAdministrator(session);
         AdminService.LogPage page = admin.securityLog(session, before(before), limit(limit));
         return new SecurityLogPage(page.items().stream().map(SecurityLogEntry::of).toList(), page.nextBefore());
     }

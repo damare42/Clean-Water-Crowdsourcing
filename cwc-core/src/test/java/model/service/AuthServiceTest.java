@@ -161,6 +161,22 @@ class AuthServiceTest {
     }
 
     @Test
+    void registerRefusesInvisibleCharactersButOldAccountsStillSignIn() {
+        String spoof = "ro‮ot";
+        assertEquals(Validation.MSG_INVISIBLE_ID, assertThrows(IllegalArgumentException.class,
+                () -> register(spoof, AccountType.User, "secret1")).getMessage());
+        assertEquals(Validation.MSG_INVISIBLE_ID, assertThrows(IllegalArgumentException.class,
+                () -> auth.createFirstAdministrator("ad​min", "Ada", "Admin", "a@example.com", "a@example.com",
+                        pw("secret1"), pw("secret1"))).getMessage());
+        assertTrue(accounts.findById(spoof).isEmpty(), "nothing stored");
+        assertFalse(auth.isIdAvailable(spoof));
+
+        // An account stored before the rule keeps working.
+        accounts.add(Account.create(AccountType.User, spoof, "Old", "Name", "o@example.com"), hasher.hash(pw("secret1")));
+        assertEquals(spoof, auth.authenticate(spoof, pw("secret1")).getAccount().orElseThrow().getId());
+    }
+
+    @Test
     void registerWithTakenIdIgnoringCaseIsRejected() {
         register("alice", AccountType.User, "secret1");
 

@@ -433,8 +433,8 @@ most 500); pass the page's `nextAfter` as `after` to get the next one, and `next
 the last page. `bbox` limits a list to a rectangle; a `minLon` greater than `maxLon` means it
 crosses the 180th meridian (e.g. `-20,170,0,-170` around Fiji).
 
-**Administration.** The `/admin` endpoints need an Admin account (others get 403, recorded
-in the security log). Accounts are named by their id (from the list). An unknown, deleted or
+**Administration.** The `/admin` endpoints need an Admin account: every other account gets
+403, recorded in the security log, whatever its parameters (the permission is checked first). Accounts are named by their id (from the list). An unknown, deleted or
 malformed id is 404; acting on your own account, banning a banned account or unbanning one that
 is not banned is 409. A revoked session's next request gets 401 with `reason` `banned`,
 `deleted` or `signed_out`. Admin actions run one at a time and check the administrator again,
@@ -618,7 +618,11 @@ this, which is the same person who could read or replace the database file anywa
   tampered hash cannot freeze a login. If upgrading a weak hash fails to save, the login
   still succeeds and the upgrade is retried next time.
 - Usernames are unique ignoring case and surrounding whitespace (`Alice` and `alice` are
-  the same account) and may not contain spaces.
+  the same account) and may not contain spaces. New usernames also may not contain
+  invisible characters (Unicode format characters such as text-direction controls and
+  zero-width spaces, or control characters), which could make one name look like another;
+  accounts that already have such a name can still sign in. The administrators' tables show
+  such characters spelled out, e.g. `<U+202E>`.
 - On Linux and macOS the `.cwc` directory and the database file are created readable by
   the owner only. If they already exist with wider permissions and belong to you, they
   are tightened on start (`700` for `~/.cwc`, `600` for the file); a directory you chose

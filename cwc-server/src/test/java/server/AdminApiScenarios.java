@@ -18,7 +18,9 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -125,6 +127,40 @@ abstract class AdminApiScenarios {
         assertEquals(401, anonymous.get(LOG).status());
         assertEquals(401, anonymous.post(path(target, "ban"), null).status());
         assertFalse(accounts.findActive(target).orElseThrow().banned(), "nothing was changed");
+    }
+
+    @Test
+    void otherAccountsGet403WhateverTheirParametersAndAreLogged() {
+        ApiClient root = admin("root");
+        Map<String, AccountType> probes = new LinkedHashMap<>();
+        probes.put("puser", AccountType.User);
+        probes.put("pworker", AccountType.Worker);
+        probes.put("pmanager", AccountType.Manager);
+        for (Map.Entry<String, AccountType> probe : probes.entrySet()) {
+            ApiClient client = user(probe.getKey(), probe.getValue());
+            String name = probe.getKey();
+            assertEquals(403, client.post(ACCOUNTS + "/not-a-uuid/ban", null).status(), name + ": malformed id");
+            assertEquals(403, client.send("DELETE", ACCOUNTS + "/not-a-uuid", null).status(), name);
+            assertEquals(403, client.post(path(UUID.randomUUID(), "sessions/revoke"), null).status(), name + ": unknown id");
+            assertEquals(403, client.get(ACCOUNTS + "?limit=0").status(), name + ": bad limit");
+            assertEquals(403, client.get(ACCOUNTS + "?after=").status(), name + ": bad after");
+            assertEquals(403, client.get(LOG + "?before=x").status(), name + ": bad before");
+            assertEquals(403, client.get(LOG + "?limit=9999").status(), name + ": bad limit");
+        }
+        JsonNode events = root.get(LOG + "?limit=200").json().path("items");
+        for (String name : probes.keySet()) {
+            boolean logged = false;
+            for (JsonNode e : events) {
+                logged |= e.path("eventType").asString().equals("PERMISSION_DENIED")
+                        && e.path("actorName").asString().equals(name);
+            }
+            assertTrue(logged, name + "'s probes are recorded as permission denials");
+        }
+        // Administrators still get the parameter errors.
+        assertEquals(404, root.post(ACCOUNTS + "/not-a-uuid/ban", null).status());
+        assertEquals(404, root.post(path(UUID.randomUUID(), "sessions/revoke"), null).status());
+        assertEquals(400, root.get(ACCOUNTS + "?limit=0").status());
+        assertEquals(400, root.get(LOG + "?before=x").status());
     }
 
     // Accounts

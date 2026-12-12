@@ -28,7 +28,6 @@ import java.net.URL;
 import java.util.Comparator;
 import java.util.Optional;
 import java.util.ResourceBundle;
-import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -77,13 +76,13 @@ public class AdminAccountsController implements Initializable, Page {
 
     @Override
     public void initialize(URL location, ResourceBundle resources) {
-        Tables.column(idColumn, AccountSummary::id, Function.identity());
+        Tables.column(idColumn, AccountSummary::id, Tables::revealInvisible);
         idColumn.setComparator(String.CASE_INSENSITIVE_ORDER);
         Tables.badgeColumn(typeColumn, AccountSummary::type, Enum::name, Badges::roleStyle);
         typeColumn.setComparator(Comparator.comparing(Enum::name));
-        Tables.column(firstNameColumn, AccountSummary::firstName, Function.identity());
-        Tables.column(lastNameColumn, AccountSummary::lastName, Function.identity());
-        Tables.column(emailColumn, AccountSummary::email, Function.identity());
+        Tables.column(firstNameColumn, AccountSummary::firstName, Tables::revealInvisible);
+        Tables.column(lastNameColumn, AccountSummary::lastName, Tables::revealInvisible);
+        Tables.column(emailColumn, AccountSummary::email, Tables::revealInvisible);
         statusColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().status()));
         statusColumn.setCellFactory(column -> new TableCell<>() {
             private final Label badge = Badges.badge("", Badges.NEUTRAL);
@@ -209,7 +208,7 @@ public class AdminAccountsController implements Initializable, Page {
         application.load(() -> admin().setBanned(actor, selected.id(), banned), updated -> {
             busy.set(false);
             replace(selected, updated);
-            showMessage((banned ? "Banned " : "Unbanned ") + selected.id(), Banners.Kind.SUCCESS);
+            showMessage((banned ? "Banned " : "Unbanned ") + Tables.revealInvisible(selected.id()), Banners.Kind.SUCCESS);
         }, error -> {
             busy.set(false);
             failed("Could not change the account", error);
@@ -229,7 +228,7 @@ public class AdminAccountsController implements Initializable, Page {
         busy.set(true);
         application.load(() -> admin().signOutEverywhere(actor, selected.id()), count -> {
             busy.set(false);
-            showMessage("Signed " + selected.id() + " out everywhere (" + count
+            showMessage("Signed " + Tables.revealInvisible(selected.id()) + " out everywhere (" + count
                     + (count == 1 ? " session)" : " sessions)"), Banners.Kind.SUCCESS);
         }, error -> {
             busy.set(false);
@@ -247,7 +246,7 @@ public class AdminAccountsController implements Initializable, Page {
             return;
         }
         Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
-                "Delete the account " + selected.id() + "? Its reports are kept.",
+                "Delete the account " + Tables.revealInvisible(selected.id()) + "? Its reports are kept.",
                 ButtonType.OK, ButtonType.CANCEL);
         confirm.setTitle("Delete account");
         confirm.setHeaderText("Delete account");
@@ -270,7 +269,7 @@ public class AdminAccountsController implements Initializable, Page {
         }, deleted -> {
             busy.set(false);
             accountTable.getItems().remove(selected);
-            showMessage("Deleted " + selected.id(), Banners.Kind.SUCCESS);
+            showMessage("Deleted " + Tables.revealInvisible(selected.id()), Banners.Kind.SUCCESS);
         }, error -> {
             busy.set(false);
             failed("Could not delete the account", error);
