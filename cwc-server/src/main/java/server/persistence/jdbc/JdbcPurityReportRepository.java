@@ -25,7 +25,7 @@ import java.util.UUID;
  */
 public final class JdbcPurityReportRepository implements ServerPurityReportRepository {
 
-    private static final long NUMBER_LOCK = 0x4357_4350_5552_4954L;
+    static final long NUMBER_LOCK = 0x4357_4350_5552_4954L;
     private static final String COLUMNS = "number, reporter_id, reporter_name, reported_at, latitude, longitude,"
             + " overall_condition, virus_ppm, contaminant_ppm";
 

@@ -20,6 +20,19 @@ public interface ServerEventLog {
     void record(ServerEventType type, String actor, String subject, String detail);
 
     /**
+     * Records an event done by a command-line tool rather than an account (e.g.
+     * {@link ServerEventType#IMPORTED} by {@code import-sqlite}), in the current transaction if
+     * there is one. Actor and subject are names only: unlike {@link #record(ServerEventType,
+     * String, String, String)} they are never linked to an account, even one with that username.
+     *
+     * @param type what happened
+     * @param tool the tool's name (the actor)
+     * @param subject what it acted on, or null
+     * @param detail more information, or null
+     */
+    void recordByTool(ServerEventType type, String tool, String subject, String detail);
+
+    /**
      * An account named in an event: its stable id (exact, even after its username is taken
      * by a newer account) and the name it had.
      *

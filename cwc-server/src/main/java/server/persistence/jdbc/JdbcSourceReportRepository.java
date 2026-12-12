@@ -25,7 +25,7 @@ import java.util.UUID;
  */
 public final class JdbcSourceReportRepository implements ServerReportRepository {
 
-    private static final long NUMBER_LOCK = 0x4357_4353_5243_5054L;
+    static final long NUMBER_LOCK = 0x4357_4353_5243_5054L;
     private static final String COLUMNS =
             "number, reporter_id, reporter_name, reported_at, latitude, longitude, water_type, water_condition";
     /** The page query; package-private for the EXPLAIN test. */

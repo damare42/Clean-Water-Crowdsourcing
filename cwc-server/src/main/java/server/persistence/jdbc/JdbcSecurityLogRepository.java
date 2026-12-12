@@ -90,6 +90,13 @@ public final class JdbcSecurityLogRepository implements SecurityLogRepository, S
     }
 
     @Override
+    public void recordByTool(ServerEventType type, String tool, String subject, String detail) {
+        Objects.requireNonNull(type, "type");
+        insertRow(clock.instant().truncatedTo(ChronoUnit.MILLIS), type.name(), null, SecurityEvent.clean(tool), false,
+                null, SecurityEvent.clean(subject), false, SecurityEvent.clean(detail));
+    }
+
+    @Override
     public void record(SecurityEventType type, Party actor, Party subject, String detail) {
         Objects.requireNonNull(type, "type");
         insertFor(type.name(), actor, subject, detail);
@@ -105,12 +112,12 @@ public final class JdbcSecurityLogRepository implements SecurityLogRepository, S
         Objects.requireNonNull(actor, "actor");
         Objects.requireNonNull(subject, "subject");
         insertRow(clock.instant().truncatedTo(ChronoUnit.MILLIS), type, actor.id(), SecurityEvent.clean(actor.name()),
-                subject.id(), SecurityEvent.clean(subject.name()), SecurityEvent.clean(detail));
+                true, subject.id(), SecurityEvent.clean(subject.name()), true, SecurityEvent.clean(detail));
     }
 
     /** Links actor and subject to the account that has (or last had) their username. */
     private long insert(Instant at, String type, String actor, String subject, String detail) {
-        return insertRow(at, type, null, actor, null, subject, detail);
+        return insertRow(at, type, null, actor, true, null, subject, true, detail);
     }
 
     /**
@@ -118,10 +125,10 @@ public final class JdbcSecurityLogRepository implements SecurityLogRepository, S
      * is held until the surrounding transaction, or this statement alone, commits), so a
      * reader paging with {@code before} never misses a row that commits late
      * ({@link SecurityLogReader}). Ids given are used as they are; null ones are looked up by
-     * the username key.
+     * the username key if {@code linkActor} / {@code linkSubject} say so.
      */
-    private long insertRow(Instant at, String type, UUID actorId, String actor, UUID subjectId, String subject,
-                           String detail) {
+    private long insertRow(Instant at, String type, UUID actorId, String actor, boolean linkActor, UUID subjectId,
+                           String subject, boolean linkSubject, String detail) {
         return jdbc.sql("""
                         insert into security_log (occurred_at, event_type, actor_id, actor_name, subject_id,
                                                   subject_name, ip, detail)
@@ -140,10 +147,10 @@ public final class JdbcSecurityLogRepository implements SecurityLogRepository, S
                 .param("at", Timestamps.of(at))
                 .param("type", type)
                 .param("actorId", actorId)
-                .param("actorKey", Validation.idKey(actor))
+                .param("actorKey", linkActor ? Validation.idKey(actor) : null)
                 .param("actor", actor)
                 .param("subjectId", subjectId)
-                .param("subjectKey", Validation.idKey(subject))
+                .param("subjectKey", linkSubject ? Validation.idKey(subject) : null)
                 .param("subject", subject)
                 .param("ip", CurrentRequest.clientIp())
                 .param("detail", detail)
