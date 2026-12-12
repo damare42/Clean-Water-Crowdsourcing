@@ -21,8 +21,10 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 import server.auth.SessionService;
 import server.config.CwcProperties;
 import server.persistence.ClientType;
+import server.persistence.Revocation;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -74,8 +76,16 @@ public class SecurityConfiguration {
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e
-                        .authenticationEntryPoint((request, response, ex) ->
-                                problems.write(response, HttpStatus.UNAUTHORIZED, "You need to log in"))
+                        .authenticationEntryPoint((request, response, ex) -> {
+                            // A token whose session the server ended: say why (e.g. the ban message).
+                            if (request.getAttribute(SessionAuthenticationFilter.REVOCATION)
+                                    instanceof Revocation reason) {
+                                problems.write(response, HttpStatus.UNAUTHORIZED, reason.message(),
+                                        Map.of("reason", reason.code()));
+                            } else {
+                                problems.write(response, HttpStatus.UNAUTHORIZED, "You need to log in");
+                            }
+                        })
                         .accessDeniedHandler((request, response, ex) -> problems.write(response,
                                 HttpStatus.FORBIDDEN, ex instanceof CsrfException
                                         ? "The CSRF token is missing or not valid"

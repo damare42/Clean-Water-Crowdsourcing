@@ -82,10 +82,17 @@ deploy/            (P4.6) Dockerfile, compose.yaml, Caddyfile, render.yaml, fly.
 
 ### 3.2 Service seams (P4.3)
 
-- Add small client interfaces in core: `AuthClient`, `ProfileClient`, `ReportsClient`, `PurityClient`, `HistoryClient`, `AdminClient`, `SecurityLogClient`.
-  - The **local** implementations wrap today's services.
-  - The **remote** implementations use `java.net.http` with the session token.
-- The desktop's `AppContext` picks one set by mode.
+- Client interfaces in `cwc-desktop`, package `model.client` (not in the core, which may only
+  use `java.base` and `java.logging`):
+  - `Backend` (local or remote), with `AuthClient`, `ProfileClient`, `SourceReportClient` and
+    `PurityReportClient` (reports and history);
+  - `AdminClient` and `SecurityLogClient` follow in P4.4.
+  - The **local** implementation (`LocalBackend`) wraps today's services on the `AppContext`.
+  - The **remote** implementation (`model.remote.RemoteBackend`) uses `java.net.http` with the
+    session token.
+- `fxapp.Main` picks one by mode: the sign-in page's choice, remembered in `app_settings`, or
+  `-Dcwc.server.url`. The local `AppContext` stays open in both modes for this computer's own
+  settings.
 - The server is authoritative for permissions. The desktop uses the shared `Permission` matrix only to hide navigation.
 
 ### 3.3 Data model (PostgreSQL, Flyway)
@@ -151,6 +158,13 @@ deploy/            (P4.6) Dockerfile, compose.yaml, Caddyfile, render.yaml, fly.
 - The triggers stop accidents, not the owning database role. Separating the roles is required
   work in P4.6.
 
+**`revoked_sessions`** (V3)
+- `token_hash` PK, `account_id`, `reason` (banned, deleted, password_changed, signed_out),
+  `revoked_at`.
+- Ban, delete, a password change (the other sessions) and admin sign-out keep the hashes of
+  the tokens they end, so that a request with such a token gets a 401 that says why.
+- Lifting a ban forgets its reasons. Rows are pruned after 30 days.
+
 Also **`app_settings`** (key/value, V1). **`imports`** (file SHA-256, time, summary) comes
 with P4.5.
 
@@ -168,7 +182,10 @@ with P4.5.
   the reverse).
 - **Revocation:** logout, ban, delete, password change (the other sessions) and admin "sign out
   everywhere" (P4.4) delete the account's sessions. Ban and delete do it in the same SQL
-  statement; a password change in the same transaction.
+  statement; a password change in the same transaction. Except for logout, the ended tokens'
+  hashes are kept with the reason (`revoked_sessions`). A later request with one gets 401 with
+  the reason's message and `"reason": banned | deleted | password_changed | signed_out`. A
+  logged-out, expired or unknown token gets the plain "You need to log in".
 - The role and account are re-read from the database on every request.
 
 **Throttling**
@@ -237,6 +254,7 @@ are exact, and enum values are the core constant names (`User`, `Well`, `Potable
 | POST | `/auth/register` | `{username, accountType: User\|Worker\|Manager, firstName, lastName, email, password}` → 201 `{account, expiresAt}`. Desktop clients (`X-CWC-Client: desktop`) also get `token`; web clients get the cookie instead. Admin is never accepted (400); a taken username is 409. |
 | POST | `/auth/login` | `{username, password}` → 200 `{account, expiresAt[, token]}`. Otherwise 401 with the core's message (generic "Invalid log in. Please try again", banned, or the lockout message), or 429. |
 | POST | `/auth/logout` | → 204 |
+| (any) | — | A 401 on a request with a token whose session the server ended carries `reason` (see §3.4); the desktop app shows its `detail` on the sign-in page. |
 | GET | `/auth/me` | → `account`: `{id, username, accountType, permissions[], firstName, lastName, email, phone, address}` |
 | POST | `/auth/password` | `{currentPassword, newPassword}` → 204; signs out the account's other sessions. A wrong current password is 400 and counts towards the lockout. |
 | GET | `/auth/csrf` | → `{headerName, token}`; web clients fetch a new one after logging in or out. |
@@ -577,6 +595,73 @@ two path changes:
 
 ### P4.3 — Desktop "Server" mode
 
+**Status: done** (commits P4.3a–P4.3e). Notes on how it was built:
+- **Interfaces in `cwc-desktop`, not in core.** They live in `model.client` (`Backend` with
+  `AuthClient`, `ProfileClient`, `SourceReportClient`, `PurityReportClient`). `LocalBackend`
+  wraps the core services exactly as before; `model.remote.RemoteBackend` talks to the API over
+  `java.net.http`.
+  - The remote client cannot live in the core, which is limited to `java.base` and
+    `java.logging`.
+  - `AdminClient` and `SecurityLogClient` come with P4.4. Until then the admin pages are hidden
+    in server mode (and refused with a notice if reached anyway).
+- **No new dependency.** JSON is parsed with the app's own strict `model.geo.JsonReader` and
+  written by a small builder that never turns a password into a `String`.
+- **Connection:**
+  - the system proxy (`ProxySelector.getDefault()`);
+  - a 5 s connect timeout and one 15 s deadline for the whole request (answer body included),
+    and no redirects;
+  - the `X-CWC-Client: desktop` marker and the Bearer token, held in memory only.
+- **Mode choice:** a "Reports are kept" choice on the sign-in page. The URL is checked like the
+  geo URL (https, or http on loopback). Mode and URL are remembered in `app_settings`, and
+  `-Dcwc.server.url` overrides them.
+- **401:** back to sign-in with the server's reason. For the ban message the server keeps the
+  hashes of revoked tokens with the reason (V3 `revoked_sessions`, commit P4.3a) and puts the
+  reason in the 401 (`reason`: banned/deleted/password_changed/signed_out).
+- **Offline:** a banner above the page with **Retry**. Pages that already catch storage errors
+  show the reason, and the user stays signed in.
+- **Password change** is a server-mode section on the profile page. Local mode has no password
+  change, as before.
+- **Report numbers:** the report forms show "New", because the server assigns the number.
+- **Requests off the UI thread:** in server mode, lists, report details, the history, filing a
+  report, profile saves, sign-in, registration, password change and logout all run in the
+  background; the pages show "Loading…" or keep their form until the answer arrives. Local mode
+  stays synchronous, as before.
+- **Review follow-ups (P4.3d):**
+  - **One deadline per request, body included:** 15 s. `HttpRequest.timeout` only covered the
+    headers, so a server or proxy that stalled the body could hang the app. A timeout is shown
+    as the offline banner.
+  - **Stricter server address:** no empty, `.` or `..` path segments (a leading `//` would name
+    another host), no %-escapes in the path, port 1–65535. The base URL is built without
+    `resolve`, and every request URL is checked to stay on the configured scheme, host and port.
+  - **Lists:** `nextAfter` must move forward, and a list may have at most 200,000 reports.
+- **Re-review follow-ups (P4.3e):**
+  - **Late answers after a session ended are dropped:** `Main.load` notes the session when a
+    request starts. Signing out, the server ending the session, choosing another server,
+    closing the app and signing in again all start a new one, and an answer from an earlier
+    session calls neither callback. A shell is never built without a signed-in account
+    (`showPage` shows the sign-in page instead). A report's details open only over the map
+    page they were asked from, and only while signed in.
+  - **Moving on while a report is being filed:** the confirmation still shows, but the app only
+    returns to the map if the form is still the page shown.
+  - **Local mode errors:** only the errors the pages explain (wrong input, no permission, the
+    database failed) are shown on the page. Any other exception is a bug and is thrown on, as
+    before.
+  - **Busy buttons:** while a report is being filed, its Submit button is disabled and says
+    "Sending…". The profile's Save and the history's Show buttons are disabled while their
+    request runs, and the server choice is locked while signing in.
+- **Open follow-ups (for P4.4):**
+  - **Events from an old connection:** `Main.serverEvents` is shared by every connection, so after a
+    mode switch an old connection's late "unavailable" or 401 (e.g. a sign-out still running after
+    `closeBackend`'s 2 s wait) can show the offline banner over, or end, a new local session.
+    Unlikely and harmless to data. Fix: give each connection its own events object that drops
+    events unless its backend is still the current one; at the same time, have
+    `ServerConnection` clear the token on a 401 only if it is still the token that request
+    used (today this is safe only because all requests share one background thread).
+  - **One background thread:** a stalled request (up to 15 s) delays the next one, e.g. a local
+    sign-in right after switching away from a stalled server. Consider an executor per backend.
+  - **No confirmation for a report filed just before signing out:** the report is filed but the
+    toast is dropped with the old session. Acceptable; revisit with the web client.
+
 **Work**
 - The client interfaces from §3.2: local and remote implementations.
 - A mode choice on the sign-in page: "This computer only" / "Server: <url>". The URL comes from `-Dcwc.server.url` or is remembered in `app_settings`; only `https://` URLs, or `http://` on loopback.
@@ -590,6 +675,10 @@ two path changes:
    - the token never touches disk (scan the local database and the home directory).
 3. Contract tests against recorded responses pass.
 
+> The flow check bans alice with the same SQL statement as `JdbcAccountRepository.setBanned`,
+> because the ban endpoint comes with P4.4. Like the local-mode harnesses, the flow check runs
+> outside the repo (Xvfb, a local server). P4.4 repeats the ban step through the API.
+
 ### P4.4 — Admin and security log over the API
 
 **Work**
@@ -597,6 +686,7 @@ two path changes:
 - Security log keyset paging.
 - Nightly retention job.
 - Desktop admin screens work in server mode ("Load older" paging).
+- The P4.3 follow-ups: events per connection, token cleared on a 401 only if unchanged, executor per backend.
 
 **Acceptance**
 1. An admin cannot ban or delete themselves.

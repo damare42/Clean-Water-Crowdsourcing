@@ -24,6 +24,12 @@ import java.util.Optional;
  */
 public final class SessionAuthenticationFilter extends OncePerRequestFilter {
 
+    /**
+     * Request attribute: the {@link server.persistence.Revocation} of a refused token, if the
+     * server ended its session (the 401 then says why).
+     */
+    public static final String REVOCATION = SessionAuthenticationFilter.class.getName() + ".revocation";
+
     private final SessionService sessions;
     private final String cookieName;
     private final SecurityContextHolderStrategy contexts = SecurityContextHolder.getContextHolderStrategy();
@@ -44,6 +50,8 @@ public final class SessionAuthenticationFilter extends OncePerRequestFilter {
                 SecurityContext context = contexts.createEmptyContext();
                 context.setAuthentication(new SessionAuthentication(session.get()));
                 contexts.setContext(context);
+            } else {
+                sessions.revocation(token).ifPresent(reason -> request.setAttribute(REVOCATION, reason));
             }
         }
         chain.doFilter(request, response);

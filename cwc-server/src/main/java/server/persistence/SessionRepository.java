@@ -38,17 +38,38 @@ public interface SessionRepository {
     boolean delete(UUID id);
 
     /**
+     * Ends all sessions of an account and remembers why (by token hash only).
+     *
      * @param accountId an account
-     * @return how many sessions of the account were deleted
+     * @param reason why
+     * @param at when
+     * @return how many sessions of the account were ended
      */
-    int deleteAllForAccount(UUID accountId);
+    int revokeAllForAccount(UUID accountId, Revocation reason, Instant at);
 
     /**
+     * Ends the other sessions of an account and remembers why (by token hash only).
+     *
      * @param accountId an account
      * @param keep the session to keep (e.g. the one changing the password)
-     * @return how many other sessions of the account were deleted
+     * @param reason why
+     * @param at when
+     * @return how many other sessions of the account were ended
      */
-    int deleteOthersForAccount(UUID accountId, UUID keep);
+    int revokeOthersForAccount(UUID accountId, UUID keep, Revocation reason, Instant at);
+
+    /**
+     * @param tokenHash SHA-256 of a token
+     * @return why the session with this token was ended by the server, if it was
+     */
+    Optional<Revocation> findRevocation(byte[] tokenHash);
+
+    /**
+     * Forgets revocations from before the given time (no session lives longer than 30 days).
+     *
+     * @return how many were forgotten
+     */
+    int pruneRevocations(Instant before);
 
     /**
      * Deletes sessions that can no longer be used: past their absolute end, or unused for

@@ -151,17 +151,29 @@ public final class JdbcAccountRepository implements ServerAccountRepository {
         if (id == null) {
             return false;
         }
-        // One statement: the ban and the revocation of the account's sessions are atomic.
+        // One statement: the ban and the revocation of the account's sessions are atomic. The
+        // revoked tokens' hashes are kept with the reason (so their next request is told why);
+        // lifting the ban forgets those reasons.
         return jdbc.sql("""
                         with changed as (
                             update accounts set banned = :banned
                             where username_key = :key and deleted_at is null
                             returning id),
                         revoked as (
-                            delete from sessions where :banned and account_id in (select id from changed))
+                            delete from sessions where :banned and account_id in (select id from changed)
+                            returning token_hash, account_id),
+                        noted as (
+                            insert into revoked_sessions (token_hash, account_id, reason, revoked_at)
+                            select token_hash, account_id, 'banned', :now from revoked
+                            on conflict (token_hash) do update set reason = excluded.reason,
+                                                                   revoked_at = excluded.revoked_at),
+                        cleared as (
+                            delete from revoked_sessions
+                            where not :banned and reason = 'banned' and account_id in (select id from changed))
                         select count(*) from changed""")
                 .param("banned", banned)
                 .param("key", Validation.idKey(id))
+                .param("now", Timestamps.of(clock.instant()))
                 .query(Long.class).single() == 1;
     }
 
@@ -179,7 +191,13 @@ public final class JdbcAccountRepository implements ServerAccountRepository {
                             where username_key = :key and deleted_at is null
                             returning id),
                         revoked as (
-                            delete from sessions where account_id in (select id from deleted))
+                            delete from sessions where account_id in (select id from deleted)
+                            returning token_hash, account_id),
+                        noted as (
+                            insert into revoked_sessions (token_hash, account_id, reason, revoked_at)
+                            select token_hash, account_id, 'deleted', :now from revoked
+                            on conflict (token_hash) do update set reason = excluded.reason,
+                                                                   revoked_at = excluded.revoked_at)
                         select count(*) from deleted""")
                 .param("now", Timestamps.of(clock.instant()))
                 .param("key", Validation.idKey(id))

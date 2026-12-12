@@ -12,12 +12,12 @@ import javafx.scene.control.TableView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
+import model.Account;
 import model.GeoPoint;
 import model.Permission;
 import model.WaterPurityCondition;
 import model.WaterPurityReport;
 import model.WaterSourceReport;
-import model.persistence.DataAccessException;
 import model.service.PermissionDeniedException;
 
 import java.net.URL;
@@ -113,21 +113,30 @@ public class PurityListController implements Initializable, Page {
                 && application.getLoggedAccount().hasPermission(Permission.SUBMIT_PURITY_REPORT);
         newReportButton.setVisible(mayReport);
         newReportButton.setManaged(mayReport);
-        try {
-            reportTable.setItems(FXCollections.observableArrayList(application.getContext()
-                    .getPurityReportService().listReports(application.getLoggedAccount())));
+        javafx.scene.Node emptyPlaceholder = reportTable.getPlaceholder();
+        if (application.getBackend().isRemote()) {
+            reportTable.setPlaceholder(new Label("Loading\u2026"));
+        }
+        Account viewer = application.getLoggedAccount();
+        application.load(() -> application.getBackend().purityReports().list(viewer), items -> {
+            reportTable.setPlaceholder(emptyPlaceholder);
+            reportTable.setItems(FXCollections.observableArrayList(items));
+            // Replacing the items clears the sort order, so set the default here.
             numberColumn.setSortType(TableColumn.SortType.ASCENDING);
             reportTable.getSortOrder().setAll(List.of(numberColumn));
             reportTable.sort();
             countBadge.setText(String.valueOf(reportTable.getItems().size()));
             countBadge.setVisible(true);
             countBadge.setManaged(true);
-        } catch (PermissionDeniedException e) {
-            showMessage(e.getMessage());
-        } catch (DataAccessException e) {
-            LOGGER.log(Level.SEVERE, "Could not load purity reports", e);
-            showMessage("Could not load purity reports: " + e.getMessage());
-        }
+        }, error -> {
+            reportTable.setPlaceholder(emptyPlaceholder);
+            if (error instanceof PermissionDeniedException) {
+                showMessage(error.getMessage());
+            } else {
+                LOGGER.log(Level.SEVERE, "Could not load purity reports", error);
+                showMessage("Could not load purity reports: " + error.getMessage());
+            }
+        });
     }
 
     private void showMessage(String text) {

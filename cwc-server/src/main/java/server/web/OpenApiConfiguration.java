@@ -71,7 +71,8 @@ public class OpenApiConfiguration {
                 if (PUBLIC.contains(method.name() + " " + path)) {
                     operation.setSecurity(List.of());
                 } else {
-                    operation.getResponses().putIfAbsent("401", new ApiResponse().description("Not logged in"));
+                    operation.getResponses().putIfAbsent("401", new ApiResponse().description(
+                            "Not logged in, or the session was ended by the server (see reason)"));
                 }
                 if (method != PathItem.HttpMethod.GET) {
                     operation.getResponses().putIfAbsent("403",
@@ -95,6 +96,8 @@ public class OpenApiConfiguration {
                 .addProperty("title", new StringSchema().example("Unauthorized"))
                 .addProperty("status", new IntegerSchema().example(401))
                 .addProperty("detail", new StringSchema().example("Invalid log in. Please try again"))
-                .addProperty("instance", new StringSchema());
+                .addProperty("instance", new StringSchema())
+                .addProperty("reason", new StringSchema()._enum(List.of("banned", "deleted", "password_changed",
+                        "signed_out")).description("401 only: why the server ended the session of this token"));
     }
 }

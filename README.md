@@ -6,8 +6,10 @@ coursework and is being modernized step by step; see
 [docs/MODERNIZATION_PLAN.md](docs/MODERNIZATION_PLAN.md) for the plan and current status.
 
 Accounts and reports are stored in a local SQLite database (see
-[Data storage](#data-storage)), so they survive restarts. Data is not shared between
-computers yet. The project is open source under the MIT License (see [License](#license)).
+[Data storage](#data-storage)), so they survive restarts. To share reports between
+computers, the app can instead use a Clean Water Crowdsourcing server (see
+[Using a server](#using-a-server); the server is new and not hosted anywhere yet). The
+project is open source under the MIT License (see [License](#license)).
 
 **To install the app**, download the installer for Windows, macOS or Linux from the
 [Releases](../../releases) page; see [Download and install](#download-and-install). To
@@ -21,7 +23,9 @@ described in [Creating the first administrator](#creating-the-first-administrato
 After signing in, a sidebar on the left shows the pages your account type allows (see
 [Roles and permissions](#roles-and-permissions)), and the menu at the bottom of the
 sidebar (your name and role) has **Profile** and **Log out**. The window can be resized
-freely (down to 960x640) and keeps its size when you move between pages.
+freely (down to 960x640) and keeps its size when you move between pages. Below the sign-in
+form, **Reports are kept** chooses between **This computer only** (the default) and a
+server (see [Using a server](#using-a-server)).
 
 - **Map**: when you sign in, the map starts at the approximate location of this computer
   (see [Privacy](#privacy)), shown as a dot with a circle for how rough it is, and a note
@@ -273,11 +277,48 @@ that it opens its database. `tools/make-icons.py` regenerates the app icons in
 ## Server
 
 `cwc-server` is the shared server of Phase 4 (see [docs/PHASE4_PLAN.md](docs/PHASE4_PLAN.md)):
-a JSON API on Spring Boot 4.2 with PostgreSQL 16. So far (milestones P4.1 and P4.2) it has
+a JSON API on Spring Boot 4.2 with PostgreSQL 16. So far (milestones P4.1–P4.3) it has
 accounts, registration, login, sessions and the security log, water source and purity
-reports, and the purity history; the desktop app's "Server" mode, administration over the API
-and the web client follow in later milestones. **Nothing is deployed**: you can run it on your
-own computer, and hosting is decided later. The desktop app does not use it yet.
+reports, and the purity history. The desktop app can use it (see
+[Using a server](#using-a-server)); administration over the API and the web client follow in
+later milestones. **Nothing is deployed**: you can run it on your own computer, and hosting is
+decided later.
+
+### Using a server
+
+On the sign-in page, open **Reports are kept** and choose **Connect to a server…**. Then enter
+the server's address, e.g. `https://cwc.example.org`; `http://` is only accepted for a server
+on this computer (`http://127.0.0.1:8080`, `http://localhost:8080`). A path is allowed
+(`https://example.org/cwc`), but not a user name, query, `#`, `//`, `.` or `..` in it. The address can also be
+given at start-up:
+
+```sh
+./mvnw -pl cwc-desktop -am compile javafx:run -Dcwc.server.url=https://cwc.example.org
+```
+
+The app remembers the last mode and address on this computer (in its `app_settings`
+table). Switch back with **This computer only**. In server mode:
+
+- **Sign-in, registration, profile, reports, map and history** work as in local mode, but on
+  the server's shared data: everyone signed in to the same server sees the same reports. The
+  report form shows the number as **New**, because the server assigns it.
+- **Password:** the profile page has a **Password** section (not in local mode). Changing the
+  password signs out your other sessions.
+- **Administration** (accounts, security log) is not available over the server yet. Create the
+  first administrator with the server's `create-admin` command.
+- **Ended sessions:** if the server ends your session (expired, password changed elsewhere,
+  account banned or deleted), your next action takes you back to the sign-in page with the
+  reason, e.g. the ban message.
+- **Offline:** if the server cannot be reached, a banner says so, with a **Retry** button.
+  Nothing is lost and you stay signed in.
+- **The session token is kept in memory only.** It is never written to disk, the database or
+  the logs, and it is forgotten when you log out or quit. Passwords are sent to the server over
+  the connection (use `https://`) and never stored on this computer.
+- **Network:** the app uses the system's proxy settings (Java's `https.proxyHost` /
+  `http.proxyHost` properties, or `-Djava.net.useSystemProxies=true`). It waits at most
+  5 seconds for a connection and 15 seconds for a whole answer, and never follows redirects.
+  Requests to the server run in the background, so the window never waits for the network.
+  An answer that arrives after you signed out (or signed in again) is ignored.
 
 ### Run it locally
 
@@ -663,13 +704,20 @@ cwc-desktop/                    The JavaFX desktop app (depends on cwc-core)
   src/main/java/model/geo       Approximate location: IP lookup, strict JSON reader, time-zone
                                 table, LocationService (mode, cache, fallback chain)
   src/main/java/model/persistence  SQLite database and repositories, database location
+  src/main/java/model/client    Where reports are kept: Backend with AuthClient, ProfileClient,
+                                SourceReportClient, PurityReportClient; LocalBackend (the core
+                                services on SQLite, "This computer only")
+  src/main/java/model/remote    Server mode: RemoteBackend over java.net.http (ServerConnection,
+                                ServerConfig for the address, token in memory only)
   src/main/resources/view/      FXML layouts, loaded as /view/<Name>.fxml
   src/main/resources/css/app.css  App stylesheet (brand colours and components) on top of
                                 AtlantaFX
   src/main/resources/geo/       Time-zone positions (generated by tools/gen-zone-coordinates.py)
   src/main/resources/web/       Map page (map.html, map.js, map.css) and bundled Leaflet
   src/test/java/                JUnit 5 tests (the core's repository contract tests run
-                                against the SQLite implementation here)
+                                against the SQLite implementation here); the remote client's
+                                contract tests replay server responses recorded in
+                                src/test/resources/server-api on a local stub server
 tools/                          gen-zone-coordinates.py (regenerates the time-zone table),
                                 package.sh / smoke-test.sh (installers), make-icons.py
 docs/MODERNIZATION_PLAN.md      Modernization phases and status

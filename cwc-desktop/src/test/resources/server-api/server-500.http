@@ -1,0 +1,3 @@
+500 application/problem+json
+
+{"detail":"An unexpected error occurred","status":500,"title":"Internal Server Error"}

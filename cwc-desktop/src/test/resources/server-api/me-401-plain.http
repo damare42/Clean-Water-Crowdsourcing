@@ -1,0 +1,3 @@
+401 application/problem+json
+
+{"detail":"You need to log in","status":401,"title":"Unauthorized"}

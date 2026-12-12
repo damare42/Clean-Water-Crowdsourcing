@@ -1,21 +1,28 @@
 package controller;
 
 import fxapp.Main;
+import fxapp.Theme;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TextInputDialog;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
-import model.service.AuthService;
-import model.service.LoginResult;
+import model.client.AuthClient;
+import model.client.LocalBackend;
+import model.client.SignInResult;
+import model.remote.ServerConfig;
 
-import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -46,6 +53,8 @@ public class WelcomeController implements Page {
     private Button signInButton;
     @FXML
     private Button createAccountButton;
+    @FXML
+    private ComboBox<String> connectionChoice;
 
     private final ProgressIndicator busyIndicator = new ProgressIndicator();
     private Main application;
@@ -80,6 +89,80 @@ public class WelcomeController implements Page {
     @Override
     public void setApp(Main application) {
         this.application = application;
+        showConnection();
+        connectionChoice.getSelectionModel().selectedIndexProperty().addListener((observable, old, index) -> {
+            if (!showingConnection && index.intValue() >= 0) {
+                connectionChosen(connectionChoice.getItems().get(index.intValue()));
+            }
+        });
+    }
+
+    /** The last item of the connection choice: asks for a server address. */
+    static final String CONNECT_TO_SERVER = "Connect to a server\u2026";
+    /** True while the choice shows the current mode, which must not count as a change. */
+    private boolean showingConnection;
+
+    /**
+     * Shows where accounts and reports are kept: "This computer only", the known server (if
+     * any) and an item to connect to another server.
+     */
+    private void showConnection() {
+        showingConnection = true;
+        List<String> items = new ArrayList<>();
+        items.add(LocalBackend.DESCRIPTION);
+        application.knownServer().ifPresent(server -> items.add(serverItem(server)));
+        items.add(CONNECT_TO_SERVER);
+        connectionChoice.getItems().setAll(items);
+        connectionChoice.getSelectionModel().select(application.getBackend().isRemote() ? 1 : 0);
+        showingConnection = false;
+    }
+
+    static String serverItem(ServerConfig server) {
+        return "Server: " + server.url();
+    }
+
+    private void connectionChosen(String item) {
+        Banners.hide(errorMessage);
+        if (item.equals(LocalBackend.DESCRIPTION)) {
+            application.useLocalMode();
+        } else if (item.equals(CONNECT_TO_SERVER)) {
+            askForServer();
+        } else {
+            application.knownServer().ifPresent(application::useServer);
+        }
+        showConnection();
+    }
+
+    /**
+     * Asks for a server address (https://, or http:// on this computer) and switches to it.
+     */
+    private void askForServer() {
+        TextInputDialog dialog = new TextInputDialog(application.knownServer().map(ServerConfig::url)
+                .orElse("https://"));
+        dialog.setTitle("Connect to a server");
+        dialog.setHeaderText("Where are the reports shared?");
+        dialog.setContentText("Server address:");
+        dialog.initOwner(welcomePage.getScene() == null ? null : welcomePage.getScene().getWindow());
+        Theme.style(dialog);
+        Optional<String> answer = dialog.showAndWait();
+        if (answer.isEmpty()) {
+            return;
+        }
+        try {
+            application.useServer(ServerConfig.parse(answer.get()));
+        } catch (IllegalArgumentException e) {
+            Banners.show(errorMessage, e.getMessage(), Banners.Kind.DANGER);
+        }
+    }
+
+    /**
+     * Shows why the app returned to the sign-in page (e.g. the server ended the session
+     * because the account was banned).
+     *
+     * @param text the message
+     */
+    public void showNotice(String text) {
+        Banners.show(errorMessage, text, Banners.Kind.WARNING);
     }
 
     /**
@@ -92,18 +175,18 @@ public class WelcomeController implements Page {
         }
         String id = accountId.getText();
         char[] secret = password.getText().toCharArray();
-        AuthService auth = application.getContext().getAuthService();
+        AuthClient auth = application.getBackend().auth();
         setBusy(true);
         application.runInBackground(() -> {
             try {
-                return auth.authenticate(id, secret);
+                return auth.signIn(id, secret);
             } finally {
                 Arrays.fill(secret, '\0');
             }
         }, this::loginChecked, this::loginFailed);
     }
 
-    private void loginChecked(LoginResult result) {
+    private void loginChecked(SignInResult result) {
         setBusy(false);
         if (welcomePage.getScene() == null) {
             // The app left the welcome page while the password was being checked.
@@ -113,7 +196,7 @@ public class WelcomeController implements Page {
             application.loginSucceeded(result.getAccount().get());
             return;
         }
-        showError(result.message(Instant.now()));
+        showError(result.message());
     }
 
     private void loginFailed(Throwable error) {
@@ -126,6 +209,8 @@ public class WelcomeController implements Page {
         signInButton.setDisable(busy);
         signInButton.setGraphic(busy ? busyIndicator : null);
         createAccountButton.setDisable(busy);
+        // Where to sign in cannot change while signing in.
+        connectionChoice.setDisable(busy);
         accountId.setDisable(busy);
         password.setDisable(busy);
     }

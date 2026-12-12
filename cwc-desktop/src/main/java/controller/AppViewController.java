@@ -279,22 +279,26 @@ public class AppViewController implements Initializable, Page {
     }
 
     private void showReports(Account account) {
-        List<Report> reports = new ArrayList<>();
-        try {
-            if (account != null && account.hasPermission(Permission.VIEW_SOURCE_REPORTS)) {
-                reports.addAll(application.getContext().getReportService().listReports(account));
+        application.load(() -> {
+            List<Report> found = new ArrayList<>();
+            try {
+                if (account != null && account.hasPermission(Permission.VIEW_SOURCE_REPORTS)) {
+                    found.addAll(application.getBackend().sourceReports().list(account));
+                }
+                if (account != null && account.hasPermission(Permission.VIEW_PURITY_REPORTS)) {
+                    found.addAll(application.getBackend().purityReports().list(account));
+                }
+            } catch (PermissionDeniedException e) {
+                LOGGER.log(Level.INFO, "Not showing some reports on the map: {0}", e.getMessage());
+            } catch (DataAccessException e) {
+                LOGGER.log(Level.SEVERE, "Could not load reports for the map: {0}", e.getMessage());
             }
-            if (account != null && account.hasPermission(Permission.VIEW_PURITY_REPORTS)) {
-                reports.addAll(application.getContext().getPurityReportService().listReports(account));
-            }
-        } catch (PermissionDeniedException e) {
-            LOGGER.log(Level.INFO, "Not showing some reports on the map: {0}", e.getMessage());
-        } catch (DataAccessException e) {
-            LOGGER.log(Level.SEVERE, "Could not load reports for the map", e);
-        }
-        map.showMarkers(MapMarker.forReports(reports, ZoneId.systemDefault()));
-        this.reports = List.copyOf(reports);
-        showCards();
+            return found;
+        }, found -> {
+            map.showMarkers(MapMarker.forReports(found, ZoneId.systemDefault()));
+            this.reports = List.copyOf(found);
+            showCards();
+        }, error -> LOGGER.log(Level.SEVERE, "Could not load reports for the map", error));
     }
 
     private static void show(Region node, boolean shown) {
@@ -456,17 +460,18 @@ public class AppViewController implements Initializable, Page {
 
     private void openReport(String kind, int number) {
         Account account = application.getLoggedAccount();
-        try {
-            if (MapMarker.KIND_SOURCE.equals(kind)) {
-                application.getContext().getReportService().findReport(account, number)
-                        .ifPresent(application::showReportDetails);
-            } else if (MapMarker.KIND_PURITY.equals(kind)) {
-                application.getContext().getPurityReportService().findReport(account, number)
-                        .ifPresent(application::showReportDetails);
-            }
-        } catch (PermissionDeniedException | DataAccessException e) {
-            LOGGER.log(Level.WARNING, "Could not open " + kind + " report " + number, e);
-        }
+        application.load(() -> MapMarker.KIND_SOURCE.equals(kind)
+                        ? application.getBackend().sourceReports().find(account, number).map(r -> (Report) r)
+                        : MapMarker.KIND_PURITY.equals(kind)
+                        ? application.getBackend().purityReports().find(account, number).map(r -> (Report) r)
+                        : java.util.Optional.<Report>empty(),
+                found -> {
+                    // Not over another page if the user moved on while it was loading.
+                    if (application.isShowing(this)) {
+                        found.ifPresent(application::showReportDetails);
+                    }
+                },
+                error -> LOGGER.log(Level.WARNING, "Could not open " + kind + " report " + number, error));
     }
 
     /**

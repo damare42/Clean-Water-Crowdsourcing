@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   purity history (the same monthly averages as the desktop chart), with the desktop app's
   permissions; schema version 2. New core class `model.BoundingBox`.
 
+- Desktop server mode (P4.3): "Reports are kept: This computer only / Server" on the sign-in
+  page (or `-Dcwc.server.url`). Sign-in, registration, profile, password change, reports, map
+  and purity history work over the server. The session token stays in memory. A server-ended
+  session returns to the sign-in page with the reason (e.g. the ban message), and an
+  unreachable server shows a banner with Retry. The server tells a revoked token why (schema
+  version 3, `revoked_sessions`).
+
 ### Changed
 - The security log and the server's text checks also treat the Unicode line and paragraph
   separators (U+2028, U+2029) as line breaks.

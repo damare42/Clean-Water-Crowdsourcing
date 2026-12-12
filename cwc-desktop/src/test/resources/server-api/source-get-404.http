@@ -1,0 +1,3 @@
+404 application/problem+json
+
+{"detail":"There is no report with this number","status":404,"title":"Not Found"}

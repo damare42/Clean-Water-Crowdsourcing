@@ -1,0 +1,3 @@
+200 application/json
+
+{"account":{"id":"4a659677-cc9b-4976-8f35-d99293c7e822","username":"max","accountType":"User","permissions":["SUBMIT_SOURCE_REPORT","VIEW_SOURCE_REPORTS"],"firstName":"Max","lastName":"Smith","email":"max@example.org","phone":"","address":""},"token":"recorded-test-token-not-a-secret-login-200","expiresAt":"2027-01-06T03:09:12.340138228Z"}

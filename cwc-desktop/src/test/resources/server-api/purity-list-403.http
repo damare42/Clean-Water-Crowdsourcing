@@ -1,0 +1,3 @@
+403 application/problem+json
+
+{"detail":"User accounts are not allowed to view purity reports","status":403,"title":"Forbidden"}

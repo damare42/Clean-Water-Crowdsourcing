@@ -5,8 +5,8 @@ import model.AccountSummary;
 import model.AccountType;
 import model.Validation;
 import model.persistence.InMemoryAccountRepository;
+import server.persistence.Revocation;
 import server.persistence.ServerAccountRepository;
-import server.persistence.SessionRepository;
 import server.persistence.StoredAccount;
 
 import java.util.HashMap;
@@ -21,11 +21,11 @@ import java.util.UUID;
  */
 public final class InMemoryServerAccountRepository implements ServerAccountRepository {
 
-    private final SessionRepository sessions;
+    private final InMemorySessionRepository sessions;
     private InMemoryAccountRepository delegate = new InMemoryAccountRepository();
     private final Map<String, UUID> ids = new HashMap<>();
 
-    public InMemoryServerAccountRepository(SessionRepository sessions) {
+    public InMemoryServerAccountRepository(InMemorySessionRepository sessions) {
         this.sessions = sessions;
     }
 
@@ -87,8 +87,11 @@ public final class InMemoryServerAccountRepository implements ServerAccountRepos
     @Override
     public synchronized boolean setBanned(String id, boolean banned) {
         boolean changed = delegate.setBanned(id, banned);
+        UUID uuid = ids.get(Validation.idKey(id));
         if (changed && banned) {
-            sessions.deleteAllForAccount(ids.get(Validation.idKey(id)));
+            sessions.revokeAllForAccount(uuid, Revocation.BANNED, java.time.Instant.now());
+        } else if (changed) {
+            sessions.clearRevocations(uuid, Revocation.BANNED);
         }
         return changed;
     }
@@ -99,7 +102,7 @@ public final class InMemoryServerAccountRepository implements ServerAccountRepos
         boolean deleted = delegate.delete(id);
         if (deleted) {
             ids.remove(Validation.idKey(id));
-            sessions.deleteAllForAccount(uuid);
+            sessions.revokeAllForAccount(uuid, Revocation.DELETED, java.time.Instant.now());
         }
         return deleted;
     }

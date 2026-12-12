@@ -2,6 +2,7 @@ package server.persistence.jdbc;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import server.persistence.ClientType;
+import server.persistence.Revocation;
 import server.persistence.SessionRepository;
 import server.persistence.StoredSession;
 
@@ -74,15 +75,44 @@ public final class JdbcSessionRepository implements SessionRepository {
     }
 
     @Override
-    public int deleteAllForAccount(UUID accountId) {
-        return jdbc.sql("delete from sessions where account_id = :account").param("account", accountId).update();
+    public int revokeAllForAccount(UUID accountId, Revocation reason, Instant at) {
+        return revoke("account_id = :account", accountId, null, reason, at);
     }
 
     @Override
-    public int deleteOthersForAccount(UUID accountId, UUID keep) {
-        return jdbc.sql("delete from sessions where account_id = :account and id <> :keep")
+    public int revokeOthersForAccount(UUID accountId, UUID keep, Revocation reason, Instant at) {
+        return revoke("account_id = :account and id <> :keep", accountId, keep, reason, at);
+    }
+
+    /** Deletes the sessions and records their hashes with the reason, in one statement. */
+    private int revoke(String condition, UUID accountId, UUID keep, Revocation reason, Instant at) {
+        JdbcClient.StatementSpec statement = jdbc.sql("""
+                        with revoked as (delete from sessions where %s returning token_hash, account_id),
+                        noted as (insert into revoked_sessions (token_hash, account_id, reason, revoked_at)
+                                  select token_hash, account_id, :reason, :at from revoked
+                                  on conflict (token_hash) do update set reason = excluded.reason,
+                                                                         revoked_at = excluded.revoked_at)
+                        select count(*) from revoked""".formatted(condition))
                 .param("account", accountId)
-                .param("keep", keep)
+                .param("reason", reason.code())
+                .param("at", Timestamps.of(at));
+        if (keep != null) {
+            statement = statement.param("keep", keep);
+        }
+        return statement.query(Integer.class).single();
+    }
+
+    @Override
+    public Optional<Revocation> findRevocation(byte[] tokenHash) {
+        return jdbc.sql("select reason from revoked_sessions where token_hash = :hash")
+                .param("hash", tokenHash)
+                .query(String.class).optional().map(Revocation::fromCode);
+    }
+
+    @Override
+    public int pruneRevocations(Instant before) {
+        return jdbc.sql("delete from revoked_sessions where revoked_at < :before")
+                .param("before", Timestamps.of(before))
                 .update();
     }
 

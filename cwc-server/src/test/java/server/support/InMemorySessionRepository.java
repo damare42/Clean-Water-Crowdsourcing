@@ -1,6 +1,7 @@
 package server.support;
 
 import server.persistence.ClientType;
+import server.persistence.Revocation;
 import server.persistence.SessionRepository;
 import server.persistence.StoredSession;
 
@@ -20,6 +21,7 @@ import java.util.UUID;
 public final class InMemorySessionRepository implements SessionRepository {
 
     private final Map<UUID, StoredSession> sessions = new LinkedHashMap<>();
+    private final Map<String, Revoked> revocations = new LinkedHashMap<>();
     private volatile boolean failing;
 
     /** Makes every call fail, to test error handling. */
@@ -29,6 +31,7 @@ public final class InMemorySessionRepository implements SessionRepository {
 
     public synchronized void clear() {
         sessions.clear();
+        revocations.clear();
         failing = false;
     }
 
@@ -81,15 +84,45 @@ public final class InMemorySessionRepository implements SessionRepository {
     }
 
     @Override
-    public synchronized int deleteAllForAccount(UUID accountId) {
+    public synchronized int revokeAllForAccount(UUID accountId, Revocation reason, Instant at) {
         check();
-        return removeIf(s -> s.accountId().equals(accountId));
+        return revokeIf(s -> s.accountId().equals(accountId), reason, at);
     }
 
     @Override
-    public synchronized int deleteOthersForAccount(UUID accountId, UUID keep) {
+    public synchronized int revokeOthersForAccount(UUID accountId, UUID keep, Revocation reason, Instant at) {
         check();
-        return removeIf(s -> s.accountId().equals(accountId) && !s.id().equals(keep));
+        return revokeIf(s -> s.accountId().equals(accountId) && !s.id().equals(keep), reason, at);
+    }
+
+    /** Forgets the ban reasons of an account's revoked tokens (unban). */
+    public synchronized void clearRevocations(UUID accountId, Revocation reason) {
+        revocations.values().removeIf(r -> r.accountId().equals(accountId) && r.reason() == reason);
+    }
+
+    @Override
+    public synchronized Optional<Revocation> findRevocation(byte[] tokenHash) {
+        check();
+        return Optional.ofNullable(revocations.get(HexFormat.of().formatHex(tokenHash))).map(Revoked::reason);
+    }
+
+    @Override
+    public synchronized int pruneRevocations(Instant before) {
+        int size = revocations.size();
+        revocations.values().removeIf(r -> r.at().isBefore(before));
+        return size - revocations.size();
+    }
+
+    private record Revoked(UUID accountId, Revocation reason, Instant at) {
+    }
+
+    private int revokeIf(java.util.function.Predicate<StoredSession> condition, Revocation reason, Instant at) {
+        for (StoredSession s : sessions.values()) {
+            if (condition.test(s)) {
+                revocations.put(HexFormat.of().formatHex(s.tokenHash()), new Revoked(s.accountId(), reason, at));
+            }
+        }
+        return removeIf(condition);
     }
 
     @Override

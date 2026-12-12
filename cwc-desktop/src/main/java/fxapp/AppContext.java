@@ -54,6 +54,7 @@ public final class AppContext implements AutoCloseable {
     private final ReportService reportService;
     private final PurityReportService purityReportService;
     private final LocationService locationService;
+    private final SettingsRepository settings;
 
     /** Identifies the app to the IP location service (and nothing else is sent). */
     public static final String USER_AGENT = "CleanWaterCrowdsourcing/1.0 (JavaFX desktop app)";
@@ -63,6 +64,7 @@ public final class AppContext implements AutoCloseable {
                        SettingsRepository settings, PasswordHasher hasher, Clock clock, ZoneId zone,
                        GeoConfig geo) {
         this.database = database;
+        this.settings = settings;
         this.securityLog = new SecurityLog(securityEvents, clock);
         AccessControl access = new AccessControl(securityLog);
         this.authService = new AuthService(accounts, hasher, securityLog, LockoutPolicy.DEFAULT);
@@ -164,6 +166,13 @@ public final class AppContext implements AutoCloseable {
 
     public LocationService getLocationService() {
         return locationService;
+    }
+
+    /**
+     * @return the settings of this installation (location mode, the server address)
+     */
+    public SettingsRepository getSettings() {
+        return settings;
     }
 
     /**

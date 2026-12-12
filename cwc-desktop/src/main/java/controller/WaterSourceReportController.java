@@ -4,9 +4,11 @@ import fxapp.Main;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
+import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import model.Account;
 import model.GeoPoint;
 import model.Validation;
 import model.WaterSourceCondition;
@@ -29,6 +31,14 @@ public class WaterSourceReportController implements Initializable, Page {
     private static final Logger LOGGER = Logger.getLogger(WaterSourceReportController.class.getName());
 
     private Main application;
+    /** True while the report is being filed (server mode), so a second click does not file it twice. */
+    private boolean submitting;
+    /** The Submit button's text, and its text while a report is being filed. */
+    private static final String SUBMIT = "Submit report";
+    private static final String SENDING = "Sending\u2026";
+    /** The Submit button (fx:id submitReport; its action is {@link #submitReport()}). */
+    @FXML
+    private Button submitReport;
     @FXML
     private Label username;
     @FXML
@@ -59,8 +69,8 @@ public class WaterSourceReportController implements Initializable, Page {
         this.application = application;
         username.setText(application.getLoggedAccount().getId());
         try {
-            number.setText(String.valueOf(application.getContext().getReportService()
-                    .nextReportNumber(application.getLoggedAccount())));
+            number.setText(Pages.numberText(application.getBackend().sourceReports()
+                    .nextNumber(application.getLoggedAccount())));
         } catch (DataAccessException e) {
             LOGGER.log(Level.SEVERE, "Could not read the next report number", e);
             number.setText("?");
@@ -96,19 +106,51 @@ public class WaterSourceReportController implements Initializable, Page {
      */
     @FXML
     private void submitReport() {
-        try {
-            double lat = Validation.parseLatitude(latitude.getText());
-            double lng = Validation.parseLongitude(longitude.getText());
-            WaterSourceReport report = application.getContext().getReportService().submit(
-                    application.getLoggedAccount(), lat, lng, type.getValue(), condition.getValue());
-            application.gotoApp();
-            application.showToast("Report #" + report.getReportNumber() + " submitted");
-        } catch (IllegalArgumentException | PermissionDeniedException e) {
-            showError(e.getMessage());
-        } catch (DataAccessException e) {
-            LOGGER.log(Level.SEVERE, "Could not save the report", e);
-            showError("Could not save the report: " + e.getMessage());
+        if (submitting) {
+            return;
         }
+        double lat;
+        double lng;
+        try {
+            lat = Validation.parseLatitude(latitude.getText());
+            lng = Validation.parseLongitude(longitude.getText());
+        } catch (IllegalArgumentException e) {
+            showError(e.getMessage());
+            return;
+        }
+        WaterSourceType chosenType = type.getValue();
+        WaterSourceCondition chosenCondition = condition.getValue();
+        Account reporter = application.getLoggedAccount();
+        setSubmitting(true);
+        try {
+            application.load(() -> application.getBackend().sourceReports().submit(
+                    reporter, lat, lng, chosenType, chosenCondition), report -> {
+                        setSubmitting(false);
+                        if (application.isShowing(this)) {
+                            application.gotoApp();
+                        }
+                        application.showToast("Report #" + report.getReportNumber() + " submitted");
+                    }, error -> {
+                        setSubmitting(false);
+                        if (error instanceof IllegalArgumentException || error instanceof PermissionDeniedException) {
+                            showError(error.getMessage());
+                        } else {
+                            LOGGER.log(Level.SEVERE, "Could not save the report", error);
+                            showError("Could not save the report: " + error.getMessage());
+                        }
+                    });
+        } catch (RuntimeException e) {
+            // An unexpected error on this computer: the form stays usable.
+            setSubmitting(false);
+            throw e;
+        }
+    }
+
+    /** While a report is being filed the Submit button says so and cannot be pressed again. */
+    private void setSubmitting(boolean busy) {
+        submitting = busy;
+        submitReport.setDisable(busy);
+        submitReport.setText(busy ? SENDING : SUBMIT);
     }
 
     /**

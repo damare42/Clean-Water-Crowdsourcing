@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import server.config.CwcProperties;
 import server.persistence.ClientType;
+import server.persistence.Revocation;
 import server.persistence.ServerAccountRepository;
 import server.persistence.SessionRepository;
 import server.persistence.StoredAccount;
@@ -93,7 +94,8 @@ public class SessionService {
         Optional<StoredAccount> account = accounts.findActive(session.accountId());
         if (account.isEmpty() || account.get().banned()) {
             // Bans and deletes revoke sessions; this is the second line of defence.
-            sessions.delete(session.id());
+            sessions.revokeAllForAccount(session.accountId(),
+                    account.isEmpty() ? Revocation.DELETED : Revocation.BANNED, now);
             LOGGER.info("Session {} refused: the account is banned or deleted", session.id());
             return Optional.empty();
         }
@@ -101,6 +103,20 @@ public class SessionService {
             sessions.touch(session.id(), now);
         }
         return Optional.of(new CurrentSession(session.id(), session.accountId(), client, account.get().account()));
+    }
+
+    /**
+     * Why the server ended the session of a token that is no longer valid, if it did (ban,
+     * delete, password change elsewhere, admin sign-out), so the client can be told.
+     *
+     * @param token the token, or null
+     * @return the reason, or empty if the token is unknown, expired or was logged out
+     */
+    public Optional<Revocation> revocation(String token) {
+        if (!SessionTokens.isWellFormed(token)) {
+            return Optional.empty();
+        }
+        return sessions.findRevocation(SessionTokens.hash(token));
     }
 
     /**

@@ -17,7 +17,7 @@ import javafx.scene.layout.Region;
 import model.Account;
 import model.AccountType;
 import model.Validation;
-import model.service.AuthService;
+import model.client.AuthClient;
 
 import java.net.URL;
 import java.util.Arrays;
@@ -113,7 +113,7 @@ public class RegistrationController implements Initializable, Page {
         String mailConfirm = emailConfirm.getText();
         char[] secret = password.getText().toCharArray();
         char[] secretConfirm = passwordConfirm.getText().toCharArray();
-        AuthService auth = application.getContext().getAuthService();
+        AuthClient auth = application.getBackend().auth();
         setBusy(true);
         application.runInBackground(() -> {
             try {

@@ -1,0 +1,3 @@
+409 application/problem+json
+
+{"detail":"Username is already taken","status":409,"title":"Conflict"}

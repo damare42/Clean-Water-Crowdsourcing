@@ -9,6 +9,7 @@ import controller.Page;
 import controller.ProfileController;
 import controller.ReportDetailsController;
 import controller.ShellController;
+import controller.WelcomeController;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.concurrent.Task;
@@ -26,9 +27,16 @@ import model.Report;
 import model.Validation;
 import model.geo.ApproximateLocation;
 import model.geo.LocationMode;
+import model.client.Backend;
+import model.client.LocalBackend;
 import model.geo.LocationService;
+import model.remote.RemoteBackend;
+import model.remote.ServerConfig;
+import model.remote.ServerConnection;
+import model.remote.ServerEvents;
 import model.persistence.DataAccessException;
 import model.persistence.DatabaseLocation;
+import model.service.PermissionDeniedException;
 
 import java.io.IOException;
 import java.net.URL;
@@ -38,6 +46,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -68,12 +77,30 @@ public class Main extends Application {
     private static final String SHELL = "/view/AppShell.fxml";
     private static final String PAGE_WELCOME = "/view/WelcomePage.fxml";
     private static final String PAGE_REGISTRATION = "/view/RegisterPage.fxml";
+    /** Setting (this computer): where reports were kept last, {@value #LOCAL} or {@value #SERVER}. */
+    static final String SETTING_MODE = "connection.mode";
+    /** Setting (this computer): the last server address used (not secret; never a token). */
+    static final String SETTING_SERVER_URL = "connection.serverUrl";
+    private static final String LOCAL = "local";
+    private static final String SERVER = "server";
     /** The main window's title. */
     public static final String APP_TITLE = "Clean Water Crowdsourcing";
     /** the main container for the application window */
     private Stage stage;
     private AppContext context;
+    /** Where accounts and reports are: this computer (the context's database) or a server. */
+    private Backend backend;
+    /** The server last chosen or given with -Dcwc.server.url, if any. */
+    private ServerConfig knownServer;
+    /** The page shown in the shell, so "Retry" can show it again. */
+    private String currentPage;
+    /** The welcome page while it is shown, for notices such as "your session has ended". */
+    private WelcomeController welcomePage;
     private Account loggedAccount;
+    /** Answers to server requests from an ended session are dropped (see {@link #load}). */
+    private final SessionGeneration session = new SessionGeneration();
+    /** The controller of the page shown in the shell, if any. */
+    private Page shownPage;
     /** The sidebar frame of the signed-in pages; null while nobody is signed in. */
     private ShellController shell;
     /** Runs slow work (password hashing) off the FX thread, one job at a time. */
@@ -107,6 +134,9 @@ public class Main extends Application {
             Platform.exit();
             return;
         }
+        if (backend == null) {
+            backend = initialBackend();
+        }
         background = Executors.newSingleThreadExecutor(runnable -> {
             Thread thread = new Thread(runnable, "cwc-background");
             thread.setDaemon(true);
@@ -119,7 +149,7 @@ public class Main extends Application {
         });
         try {
             stage = primaryStage;
-            stage.setTitle(APP_TITLE);
+            stage.setTitle(title());
             Rectangle2D screen = Screen.getPrimary().getVisualBounds();
             stage.setMinWidth(Math.min(MINIMUM_WINDOW_WIDTH, screen.getWidth()));
             stage.setMinHeight(Math.min(MINIMUM_WINDOW_HEIGHT, screen.getHeight()));
@@ -213,6 +243,11 @@ public class Main extends Application {
      */
     @Override
     public void stop() {
+        session.next();
+        if (backend != null) {
+            closeBackend(backend);
+            backend = null;
+        }
         if (background != null) {
             background.shutdownNow();
             background = null;
@@ -229,10 +264,172 @@ public class Main extends Application {
     }
 
     /**
-     * @return the app's services
+     * @return the app's services on this computer (the local database; also used in server
+     *         mode for this computer's own settings)
      */
     public AppContext getContext() {
         return context;
+    }
+
+    /**
+     * @return where accounts and reports are: this computer or a server
+     */
+    public Backend getBackend() {
+        if (backend == null) {
+            backend = initialBackend();
+        }
+        return backend;
+    }
+
+    /**
+     * @return the server last used or given with -Dcwc.server.url, if any
+     */
+    public Optional<ServerConfig> knownServer() {
+        return Optional.ofNullable(knownServer);
+    }
+
+    /**
+     * The mode at start-up: the server given with {@code -Dcwc.server.url}, otherwise the
+     * mode and server remembered on this computer, otherwise "This computer only".
+     */
+    private Backend initialBackend() {
+        Optional<ServerConfig> given = ServerConfig.fromSystemProperties();
+        Optional<String> remembered = Optional.empty();
+        String mode = LOCAL;
+        try {
+            remembered = context.getSettings().get(SETTING_SERVER_URL);
+            mode = context.getSettings().get(SETTING_MODE).orElse(LOCAL);
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Could not read the remembered server", e);
+        }
+        if (given.isPresent()) {
+            knownServer = given.get();
+            return remoteBackend(knownServer);
+        }
+        try {
+            knownServer = remembered.map(ServerConfig::parse).orElse(null);
+        } catch (IllegalArgumentException e) {
+            LOGGER.log(Level.WARNING, "Ignoring the remembered server address: {0}", e.getMessage());
+        }
+        if (SERVER.equals(mode) && knownServer != null) {
+            return remoteBackend(knownServer);
+        }
+        return new LocalBackend(context);
+    }
+
+    private Backend remoteBackend(ServerConfig server) {
+        return new RemoteBackend(new ServerConnection(server, ServerConnection.newClient(), serverEvents,
+                AppContext.USER_AGENT));
+    }
+
+    /**
+     * Uses this computer's database ("This computer only") from now on, and remembers it.
+     * Only while nobody is signed in.
+     */
+    public void useLocalMode() {
+        switchBackend(new LocalBackend(context), LOCAL);
+    }
+
+    /**
+     * Uses a server from now on, and remembers it. Only while nobody is signed in.
+     *
+     * @param server the server
+     */
+    public void useServer(ServerConfig server) {
+        knownServer = server;
+        switchBackend(remoteBackend(server), SERVER);
+    }
+
+    private void switchBackend(Backend next, String mode) {
+        session.next();
+        if (backend != null) {
+            closeBackend(backend);
+        }
+        backend = next;
+        try {
+            context.getSettings().put(SETTING_MODE, mode);
+            if (knownServer != null) {
+                context.getSettings().put(SETTING_SERVER_URL, knownServer.url());
+            }
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Could not remember the mode", e);
+        }
+        if (stage != null) {
+            stage.setTitle(title());
+        }
+        LOGGER.log(Level.INFO, "Reports are now kept: {0}", backend.describe());
+    }
+
+    /**
+     * Ends a backend's session without waiting long for a server (at most 2 seconds).
+     */
+    private static void closeBackend(Backend old) {
+        if (!old.isRemote()) {
+            old.close();
+            return;
+        }
+        Thread closer = new Thread(old::close, "cwc-sign-out");
+        closer.setDaemon(true);
+        closer.start();
+        try {
+            closer.join(2000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private String title() {
+        return backend != null && backend.isRemote() ? APP_TITLE + " \u2013 " + backend.describe() : APP_TITLE;
+    }
+
+    /** What the server connection tells the app; hands everything to the UI thread. */
+    private final ServerEvents serverEvents = new ServerEvents() {
+        @Override
+        public void sessionEnded(String message) {
+            Platform.runLater(() -> Main.this.sessionEnded(message));
+        }
+
+        @Override
+        public void serverUnavailable(String message) {
+            Platform.runLater(() -> {
+                if (shell != null) {
+                    shell.showServerProblem(message, Main.this::retryPage);
+                }
+            });
+        }
+
+        @Override
+        public void serverAvailable() {
+            Platform.runLater(() -> {
+                if (shell != null) {
+                    shell.hideServerProblem();
+                }
+            });
+        }
+    };
+
+    /**
+     * The server ended the session (expired, banned, deleted, password changed elsewhere):
+     * back to the sign-in page with the server's message.
+     */
+    private void sessionEnded(String message) {
+        if (loggedAccount == null && shell == null) {
+            return;
+        }
+        loggedAccount = null;
+        session.next();
+        forgetLocation();
+        gotoWelcome();
+        if (welcomePage != null) {
+            welcomePage.showNotice(message);
+        }
+    }
+
+    /** Shows the current page again (the "Retry" of the server-problem banner). */
+    private void retryPage() {
+        if (loggedAccount != null && currentPage != null) {
+            showPage(currentPage);
+        }
     }
 
     /**
@@ -264,12 +461,60 @@ public class Main extends Application {
     }
 
     /**
+     * Runs a request to where the reports are kept. On this computer it runs at once, as the
+     * pages always did. On a server it runs off the UI thread (the window never waits for the
+     * network), and the answer is dropped if the session ended meanwhile (signed out, ended
+     * by the server, another server chosen, the app closed, or signed in again); otherwise
+     * exactly one callback is then called on the FX thread.
+     * <p>
+     * On this computer only the errors the pages explain (wrong input, no permission, the
+     * database failed) go to {@code onFailure}; any other exception is a bug and is thrown on.
+     *
+     * @param work the request; must not touch the UI
+     * @param onSuccess gets its result
+     * @param onFailure gets the exception it threw
+     * @param <T> the result type
+     */
+    public <T> void load(Supplier<T> work, Consumer<T> onSuccess, Consumer<Throwable> onFailure) {
+        if (!getBackend().isRemote()) {
+            T result;
+            try {
+                result = work.get();
+            } catch (IllegalArgumentException | PermissionDeniedException | DataAccessException e) {
+                onFailure.accept(e);
+                return;
+            }
+            onSuccess.accept(result);
+            return;
+        }
+        long asked = session.current();
+        runInBackground(work::get, session.onlyIn(asked, onSuccess), session.onlyIn(asked, onFailure));
+    }
+
+    /**
+     * @param page a page's controller
+     * @return true if that page is the one shown in the shell now
+     */
+    public boolean isShowing(Page page) {
+        return page != null && page == shownPage && shell != null;
+    }
+
+    /**
      * Shows a page inside the signed-in shell (sidebar and user menu) and sets it up.
      * @param fxml the page's FXML resource, one of the {@code PAGE_*} names
      * @return the page's controller, or empty if the page could not be loaded
      */
     private <C extends Page> Optional<C> showPage(String fxml) {
+        if (loggedAccount == null) {
+            // Nobody is signed in (e.g. a late answer after signing out): never a shell
+            // without an account; the sign-in page instead.
+            LOGGER.log(Level.WARNING, "Not showing {0}: nobody is signed in", fxml);
+            gotoWelcome();
+            return Optional.empty();
+        }
         currentMap = null;
+        currentPage = fxml;
+        shownPage = null;
         try {
             if (shell == null || shell.getAccount() != loggedAccount) {
                 FXMLLoader shellLoader = load(SHELL);
@@ -281,6 +526,7 @@ public class Main extends Application {
             shell.showPage(loader.getRoot(), fxml);
             layOut(stage.getScene().getRoot());
             C page = loader.getController();
+            shownPage = page;
             page.setApp(this);
             return Optional.of(page);
         } catch (IOException | RuntimeException ex) {
@@ -296,9 +542,13 @@ public class Main extends Application {
     private void showStandalonePage(String fxml) {
         try {
             shell = null;
+            currentPage = null;
+            shownPage = null;
+            currentMap = null;
             FXMLLoader loader = load(fxml);
             setSceneRoot(loader.getRoot());
             Page page = loader.getController();
+            welcomePage = page instanceof WelcomeController welcome ? welcome : null;
             page.setApp(this);
         } catch (IOException | RuntimeException ex) {
             LOGGER.log(Level.SEVERE, "Could not load page " + fxml, ex);
@@ -400,6 +650,9 @@ public class Main extends Application {
      * Shows the administrator's account list.
      */
     public void gotoAccounts() {
+        if (adminOnServer()) {
+            return;
+        }
         showPage(PAGE_ACCOUNTS);
     }
 
@@ -407,7 +660,28 @@ public class Main extends Application {
      * Shows the security log.
      */
     public void gotoSecurityLog() {
+        if (adminOnServer()) {
+            return;
+        }
         showPage(PAGE_SECURITY_LOG);
+    }
+
+    /** Shown when an administration page is asked for in server mode. */
+    public static final String MSG_ADMIN_NOT_AVAILABLE =
+            "Administration is not available on a server yet; use the server's create-admin and database tools.";
+
+    /**
+     * In server mode the administration pages are not available yet (they come with the
+     * server's admin API): says so instead of showing this computer's accounts.
+     *
+     * @return true if the page must not be shown
+     */
+    private boolean adminOnServer() {
+        if (backend == null || !backend.isRemote()) {
+            return false;
+        }
+        showToast(MSG_ADMIN_NOT_AVAILABLE);
+        return true;
     }
 
     /**
@@ -416,6 +690,7 @@ public class Main extends Application {
      */
     public void loginSucceeded(Account account) {
         loggedAccount = account;
+        session.next();
         gotoApp();
         requestLocation(false);
     }
@@ -426,11 +701,12 @@ public class Main extends Application {
      * @return true if the account exists and was logged in, false otherwise
      */
     public boolean registrationLogging(String userId) {
-        Optional<Account> account = context.getAuthService().findAccount(userId);
+        Optional<Account> account = getBackend().auth().registeredAccount(userId);
         if (account.isEmpty()) {
             return false;
         }
         loggedAccount = account.get();
+        session.next();
         gotoProfile();
         requestLocation(false);
         return true;
@@ -442,6 +718,12 @@ public class Main extends Application {
      */
     public boolean accountLogout() {
         loggedAccount = null;
+        session.next();
+        if (backend != null && backend.isRemote() && background != null) {
+            // Logging out on the server is a network call: not on the UI thread.
+            Backend signedOut = backend;
+            background.execute(() -> signedOut.auth().signOut());
+        }
         forgetLocation();
         gotoWelcome();
         return true;
@@ -612,6 +894,9 @@ public class Main extends Application {
      * @param report the report to show
      */
     public void showReportDetails(Report report) {
+        if (loggedAccount == null) {
+            return;
+        }
         try {
             FXMLLoader loader = load("/view/ReportDetails.fxml");
             Stage dialog = dialogStage(loader.getRoot(), report.getTitle());
