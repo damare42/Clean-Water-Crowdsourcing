@@ -786,6 +786,13 @@ two path changes:
 
 **Status: done** (commits P4.5a–P4.5d). Notes on how it was built:
 
+- **The file is copied first** (`PrivateCopy`, review fix P4.5f): the original must be a
+  regular file (`NOFOLLOW_LINKS`; links, folders, devices and pipes are refused at once instead
+  of stalling the command) of at most 1 GiB without a pending `-journal`/`-wal`; it is copied
+  once into a new owner-only temporary directory, hashed while copying, and the copy is what is
+  opened, imported and recorded, so a file changing during the import can no longer be recorded
+  under the hash of other bytes (which would let a later re-import through). The copy is deleted
+  afterwards, also after a failure.
 - **Reading the file (untrusted input).** `server.importer.DesktopDatabase`, with sqlite-jdbc
   in `cwc-server` only (the `cwc-core` enforcer ban stays). Before any row is read: the SQLite
   header and the rollback-journal mode (the desktop never uses WAL), no non-empty `-journal` or

@@ -10,23 +10,20 @@ import server.importer.ImportOptions;
 import server.importer.ImportRefusedException;
 import server.importer.ImportReport;
 import server.importer.ImportService;
+import server.importer.PrivateCopy;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 
 /**
  * {@code import-sqlite <file> [--dry-run] [--on-conflict=skip|rename|merge-by-email] [--force]
  * [--include-admins]}: imports a desktop app database (P4.5) in one transaction, then prints
- * the import report. See {@link ImportService} for the rules and {@link DesktopDatabase} for
- * the checks of the file.
+ * the import report. The file is first copied once into a private temporary file and hashed
+ * while copying ({@link PrivateCopy}); the copy is what is checked, imported and recorded. See
+ * {@link ImportService} for the rules and {@link DesktopDatabase} for the checks of the file.
  * <p>
  * Exit codes: {@value #EXIT_IMPORTED} imported (or, with {@code --dry-run}, would be) with no
  * rejected rows; {@value #EXIT_REFUSED} nothing was written (not a desktop database, damaged,
@@ -54,10 +51,22 @@ public class ImportSqliteCommand {
 
     private final ImportService imports;
     private final Clock clock;
+    private final long maxBytes;
+    /** For tests: runs with (original, copy) once the copy is made, before it is opened. */
+    private BiConsumer<Path, Path> afterCopy = (original, copy) -> { };
 
     public ImportSqliteCommand(ImportService imports, Clock clock) {
+        this(imports, clock, PrivateCopy.MAX_BYTES);
+    }
+
+    ImportSqliteCommand(ImportService imports, Clock clock, long maxBytes) {
         this.imports = Objects.requireNonNull(imports, "imports");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.maxBytes = maxBytes;
+    }
+
+    void afterCopy(BiConsumer<Path, Path> hook) {
+        this.afterCopy = Objects.requireNonNull(hook, "hook");
     }
 
     /** Parsed arguments: the file and the options. */
@@ -76,15 +85,19 @@ public class ImportSqliteCommand {
         }
         Path file = arguments.file();
         String name = SecurityEvent.clean(file.getFileName() == null ? file.toString() : file.getFileName().toString());
-        String sha256;
-        try {
-            sha256 = sha256(file);
-        } catch (IOException e) {
-            LOGGER.error("Refused: cannot read {}: {}", name, e.getMessage());
+        // The file is copied once (and hashed while copying); the copy is what is checked, imported and recorded.
+        try (PrivateCopy copy = PrivateCopy.of(file, maxBytes)) {
+            afterCopy.accept(file, copy.file());
+            return importCopy(copy, name, arguments.options());
+        } catch (DesktopFileException e) {
+            LOGGER.error("Refused, nothing was written: {}", e.getMessage());
             return EXIT_REFUSED;
         }
-        try (DesktopDatabase database = DesktopDatabase.open(file, clock)) {
-            ImportReport report = imports.run(database, sha256, name, arguments.options());
+    }
+
+    private int importCopy(PrivateCopy copy, String name, ImportOptions options) {
+        try (DesktopDatabase database = DesktopDatabase.open(copy.file(), clock)) {
+            ImportReport report = imports.run(database, copy.sha256(), name, options);
             for (String line : report.lines()) {
                 LOGGER.info("{}", line);
             }
@@ -163,21 +176,5 @@ public class ImportSqliteCommand {
         }
         return new Arguments(file, new ImportOptions(dryRun, mode == null ? ConflictMode.SKIP : mode, force,
                 includeAdmins));
-    }
-
-    static String sha256(Path file) throws IOException {
-        MessageDigest digest;
-        try {
-            digest = MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is not available", e);
-        }
-        try (InputStream in = Files.newInputStream(file)) {
-            byte[] buffer = new byte[64 * 1024];
-            for (int n; (n = in.read(buffer)) > 0; ) {
-                digest.update(buffer, 0, n);
-            }
-        }
-        return HexFormat.of().formatHex(digest.digest());
     }
 }

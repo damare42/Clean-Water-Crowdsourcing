@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -138,7 +139,7 @@ public final class DesktopDatabase implements AutoCloseable {
     // ------------------------------------------------------------------ opening and checks
 
     private static void checkFile(Path file) {
-        if (!Files.isRegularFile(file)) {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
             throw new DesktopFileException("Not a file: " + file.getFileName());
         }
         byte[] header;
@@ -155,6 +156,14 @@ public final class DesktopDatabase implements AutoCloseable {
             throw new DesktopFileException("The database uses a journal mode (WAL) that the desktop app never uses, "
                     + "so it was not written by the desktop app");
         }
+        checkNoUnfinishedTransaction(file);
+    }
+
+    /**
+     * @throws DesktopFileException if a non-empty {@code -journal} or {@code -wal} file lies next
+     *         to the database: the desktop app is still open, or stopped in the middle of writing
+     */
+    public static void checkNoUnfinishedTransaction(Path file) {
         for (String suffix : new String[]{"-journal", "-wal"}) {
             Path sidecar = file.resolveSibling(file.getFileName() + suffix);
             try {

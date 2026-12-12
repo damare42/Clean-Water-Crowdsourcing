@@ -20,11 +20,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.Duration;
 import java.time.ZoneOffset;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -108,8 +115,79 @@ class ImportSqliteCommandTest {
     }
 
     @Test
-    void hashesTheWholeFile() throws IOException {
-        Path file = Files.writeString(dir.resolve("abc"), "abc");
-        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", ImportSqliteCommand.sha256(file));
+    void refusesLinksDevicesAndPipesAtOnce(CapturedOutput output) throws Exception {
+        Path file = dir.resolve("cwc.db");
+        DesktopFixture.seed(file);
+        Path link = Files.createSymbolicLink(dir.resolve("link.db"), file);
+        List<Path> refused = new ArrayList<>(List.of(link, dir));
+        Path fifo = dir.resolve("fifo.db");
+        if (new ProcessBuilder("mkfifo", fifo.toString()).start().waitFor() == 0) {
+            refused.add(fifo);
+        }
+        if (Files.exists(Path.of("/dev/zero"))) {
+            refused.add(Path.of("/dev/zero"));
+        }
+        assertTrue(refused.size() >= 3, "a pipe or a device was tried: " + refused);
+        for (Path path : refused) {
+            int exit = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> command.run(List.of(path.toString())),
+                    path::toString);
+            assertEquals(ImportSqliteCommand.EXIT_REFUSED, exit, path::toString);
+        }
+        assertTrue(output.getOut().contains("Not a regular file (a link, folder, device or pipe)"), output::getOut);
+        assertTrue(store.accounts().isEmpty());
+    }
+
+    @Test
+    void refusesFilesOverTheSizeLimit(CapturedOutput output) {
+        Path file = dir.resolve("cwc.db");
+        DesktopFixture.seed(file);
+        ImportSqliteCommand small = new ImportSqliteCommand(new ImportService(store,
+                new InMemoryServerEventLog(new InMemoryStorageConfiguration.ResettableSecurityLogRepository()),
+                new NoOpTransactionManager(), CLOCK), CLOCK, 4096);
+        assertEquals(ImportSqliteCommand.EXIT_REFUSED, small.run(List.of(file.toString())));
+        assertTrue(output.getOut().contains("larger than"), output::getOut);
+    }
+
+    @Test
+    void importsAndRecordsExactlyThePrivateCopy() throws Exception {
+        Path file = dir.resolve("cwc.db");
+        DesktopFixture.seed(file);
+        String before = sha256(Files.readAllBytes(file));
+        List<Path> copies = new ArrayList<>();
+        command.afterCopy((original, copy) -> {
+            copies.add(copy);
+            assertEquals(dir.resolve("cwc.db"), original);
+            try {
+                if (Files.getFileStore(copy).supportsFileAttributeView("posix")) {
+                    assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(copy)));
+                    assertEquals("rwx------",
+                            PosixFilePermissions.toString(Files.getPosixFilePermissions(copy.getParent())));
+                }
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+            // The desktop app writes to the original while the import runs.
+            DesktopFixture.sql(original, DesktopFixture.accountRow("late", "User"));
+        });
+        assertEquals(ImportSqliteCommand.EXIT_IMPORTED, command.run(List.of(file.toString())));
+        assertFalse(store.accounts().containsKey("late"), "the row written meanwhile is not imported");
+        assertEquals(before, store.imports().get(0).sha256(), "the hash of the bytes imported");
+        assertNotEquals(before, sha256(Files.readAllBytes(file)));
+        assertFalse(Files.exists(copies.get(0)), "the copy is deleted");
+        assertFalse(Files.exists(copies.get(0).getParent()));
+    }
+
+    @Test
+    void theCopyIsDeletedAfterARefusal() throws IOException {
+        Path text = Files.writeString(dir.resolve("notes.db"), "hello ".repeat(50));
+        List<Path> copies = new ArrayList<>();
+        command.afterCopy((original, copy) -> copies.add(copy));
+        assertEquals(ImportSqliteCommand.EXIT_REFUSED, command.run(List.of(text.toString())));
+        assertEquals(1, copies.size());
+        assertFalse(Files.exists(copies.get(0).getParent()));
+    }
+
+    private static String sha256(byte[] bytes) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 }

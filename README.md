@@ -424,7 +424,11 @@ What is imported:
   there, so nothing is duplicated; `merge-by-email` merges the accounts into themselves (no new
   reports either); `rename` imports everything a second time under new names.
 
-The file is checked before anything is read: it must be an SQLite database written by the desktop
+The command first copies the file once into a new private folder in the system's temporary
+directory (owner-only, deleted afterwards) and hashes it while copying, so the recorded SHA-256
+is exactly that of what was imported, even if the original changes meanwhile. It must be a
+regular file (not a link, folder, device or pipe) of at most 1 GB. The copy is checked before
+anything is read: it must be an SQLite database written by the desktop
 app (known schema version, exactly its tables and columns, SQLite's integrity check), and it is
 opened read-only with extensions and attached databases switched off. Every row is checked with
 the app's own rules (usernames, including invisible characters, e-mail addresses, names,
