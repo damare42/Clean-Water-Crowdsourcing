@@ -435,7 +435,9 @@ the app's own rules (usernames, including invisible characters, e-mail addresses
 coordinates, PPM ranges, dates, password hash format, sizes); a row that fails is listed as
 rejected with the reason and left out, with the reports of a rejected account. Exit codes: 0
 imported, 1 nothing written (not a desktop database, damaged, already imported, or the import
-failed and was rolled back), 2 wrong arguments, 3 imported but some rows were rejected.
+failed and was rolled back), 2 wrong arguments, 3 imported but some rows were rejected. If the
+database refuses a write, the command prints only the SQLState and the constraint or table
+name, never the row's values (its database connection does not ask the server for them).
 
 ### Configuration
 

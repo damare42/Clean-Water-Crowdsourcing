@@ -287,6 +287,26 @@ class ImportSqliteIT {
     }
 
     @Test
+    void aConstraintFailurePrintsNoRowData(CapturedOutput output) {
+        Map<String, Integer> before = counts();
+        db().sql("alter table accounts add constraint import_test_no_bob check (username <> 'bob') not valid").update();
+        try {
+            assertEquals(ImportSqliteCommand.EXIT_REFUSED, run());
+        } finally {
+            db().sql("alter table accounts drop constraint import_test_no_bob").update();
+        }
+        // only the command's own lines: the test setup logs the seeded accounts itself
+        String out = output.getOut().lines().filter(line -> line.contains("ImportSqliteCommand"))
+                .collect(java.util.stream.Collectors.joining("\n"));
+        assertTrue(out.contains("database error, SQLState 23514 (a constraint was violated), constraint"
+                + " import_test_no_bob, table accounts"), out);
+        for (String leaked : List.of("Failing row", "pbkdf2", "@example.org", "Detail", "Worker")) {
+            assertTrue(!out.contains(leaked), leaked + " printed: " + out);
+        }
+        assertEquals(before, counts());
+    }
+
+    @Test
     void includeAdminsImportsTheAdministrator() {
         assertEquals(ImportSqliteCommand.EXIT_IMPORTED, run("--include-admins"));
         assertEquals("Admin", login("root", DesktopFixture.PASSWORD_ROOT).json()
@@ -359,7 +379,9 @@ class ImportSqliteIT {
         }
         assertTrue(output.getOut().contains("The import failed and was rolled back, nothing was written"),
                 output::getOut);
-        assertTrue(output.getOut().contains("simulated failure"), output::getOut);
+        assertTrue(output.getOut().contains("SQLState P0001 (raised by a database function or trigger)"),
+                output::getOut);
+        assertTrue(!output.getOut().contains("simulated failure"), "no database message text");
         assertEquals(before, counts(), "no partial data");
 
         assertEquals(ImportSqliteCommand.EXIT_IMPORTED, run(), "a retry works");

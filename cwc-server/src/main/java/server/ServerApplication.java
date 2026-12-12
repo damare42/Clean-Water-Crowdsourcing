@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The Clean Water Crowdsourcing server: a JSON API under {@code /api/v1} backed by
@@ -72,6 +73,9 @@ public class ServerApplication {
     static int importSqlite(List<String> args) {
         SpringApplication app = new SpringApplication(ServerApplication.class);
         app.setWebApplicationType(WebApplicationType.NONE);
+        // The driver's messages leave out the server's detail (e.g. "Failing row contains (...)"), which
+        // quotes row data. The command prints no driver message anyway (ImportSqliteCommand.describeFailure).
+        app.setDefaultProperties(Map.of("spring.datasource.hikari.data-source-properties.logServerErrorDetail", "false"));
         try (ConfigurableApplicationContext context = app.run()) {
             return context.getBean(ImportSqliteCommand.class).run(args);
         }

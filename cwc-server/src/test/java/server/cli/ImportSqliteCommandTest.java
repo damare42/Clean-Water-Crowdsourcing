@@ -187,6 +187,19 @@ class ImportSqliteCommandTest {
         assertFalse(Files.exists(copies.get(0).getParent()));
     }
 
+    @Test
+    void describesDatabaseFailuresWithoutRowData() {
+        java.sql.SQLException sql = new java.sql.SQLException("ERROR: new row for relation \"accounts\" violates check"
+                + " constraint \"accounts_check\"\n  Detail: Failing row contains (0b1e..., bob, bob, Worker,"
+                + " pbkdf2-sha256$1000$c2FsdA==, Bob, Tester, bob@example.org)", "23514");
+        String described = ImportSqliteCommand.describeFailure(
+                new org.springframework.dao.DataIntegrityViolationException("PreparedStatementCallback; " + sql.getMessage(),
+                        sql));
+        assertEquals("database error, SQLState 23514 (a constraint was violated), constraint accounts_check,"
+                + " table accounts", described);
+        assertEquals("IllegalStateException", ImportSqliteCommand.describeFailure(new IllegalStateException("bob")));
+    }
+
     private static String sha256(byte[] bytes) throws Exception {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }

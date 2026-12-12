@@ -13,10 +13,13 @@ import server.importer.ImportService;
 import server.importer.PrivateCopy;
 
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * {@code import-sqlite <file> [--dry-run] [--on-conflict=skip|rename|merge-by-email] [--force]
@@ -106,17 +109,55 @@ public class ImportSqliteCommand {
             LOGGER.error("Refused, nothing was written: {}", e.getMessage());
             return EXIT_REFUSED;
         } catch (RuntimeException e) {
-            LOGGER.error("The import failed and was rolled back, nothing was written: {}", rootMessage(e));
+            LOGGER.error("The import failed and was rolled back, nothing was written: {}", describeFailure(e));
             return EXIT_REFUSED;
         }
     }
 
-    private static String rootMessage(Throwable e) {
-        Throwable root = e;
-        while (root.getCause() != null && root.getCause() != root) {
-            root = root.getCause();
+    private static final Pattern CONSTRAINT = Pattern.compile("constraint \"([^\"]{1,63})\"");
+    private static final Pattern RELATION = Pattern.compile("relation \"([^\"]{1,63})\"");
+
+    /**
+     * Describes a failure without any row data: the database's messages can quote the failing
+     * row ("Failing row contains (...)" with ids, names and part of the password hash), so only
+     * the SQLState, its class and the names of the constraint and table are shown.
+     */
+    static String describeFailure(Throwable e) {
+        SQLException sql = null;
+        for (Throwable t = e; t != null && sql == null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof SQLException found) {
+                sql = found;
+            }
         }
-        return root.getClass().getSimpleName() + ": " + SecurityEvent.clean(root.getMessage());
+        if (sql == null) {
+            return e.getClass().getSimpleName();
+        }
+        String state = sql.getSQLState() == null ? "?????" : SecurityEvent.clean(sql.getSQLState());
+        StringBuilder out = new StringBuilder("database error, SQLState ").append(state)
+                .append(" (").append(stateClass(state)).append(')');
+        String firstLine = sql.getMessage() == null ? "" : sql.getMessage().lines().findFirst().orElse("");
+        Matcher constraint = CONSTRAINT.matcher(firstLine);
+        if (constraint.find()) {
+            out.append(", constraint ").append(SecurityEvent.clean(constraint.group(1)));
+        }
+        Matcher relation = RELATION.matcher(firstLine);
+        if (relation.find()) {
+            out.append(", table ").append(SecurityEvent.clean(relation.group(1)));
+        }
+        return out.toString();
+    }
+
+    private static String stateClass(String state) {
+        return switch (state.length() >= 2 ? state.substring(0, 2) : "") {
+            case "08" -> "connection problem";
+            case "23" -> "a constraint was violated";
+            case "40" -> "transaction rolled back by the database, e.g. a deadlock";
+            case "53" -> "not enough resources";
+            case "55" -> "object not in the required state, e.g. a lock timeout";
+            case "57" -> "stopped by the database operator or a timeout";
+            case "P0" -> "raised by a database function or trigger";
+            default -> "see the database server's log";
+        };
     }
 
     /**

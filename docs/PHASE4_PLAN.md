@@ -793,6 +793,11 @@ two path changes:
   opened, imported and recorded, so a file changing during the import can no longer be recorded
   under the hash of other bytes (which would let a later re-import through). The copy is deleted
   afterwards, also after a failure.
+- **Database errors print no row data** (review fix P4.5g): a failed import prints only the
+  SQLState, its class and the constraint/table name (parsed from the first line of the message
+  only), never PostgreSQL's `Detail: Failing row contains (...)`, which would show password
+  hashes and e-mail addresses; the command's datasource also sets
+  `logServerErrorDetail=false`, so the driver does not carry the detail at all.
 - **Reading the file (untrusted input).** `server.importer.DesktopDatabase`, with sqlite-jdbc
   in `cwc-server` only (the `cwc-core` enforcer ban stays). Before any row is read: the SQLite
   header and the rollback-journal mode (the desktop never uses WAL), no non-empty `-journal` or
