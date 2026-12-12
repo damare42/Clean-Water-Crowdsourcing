@@ -595,7 +595,7 @@ two path changes:
 
 ### P4.3 — Desktop "Server" mode
 
-**Status: done** (commits P4.3a–P4.3c). Notes on how it was built:
+**Status: done** (commits P4.3a–P4.3e). Notes on how it was built:
 - **Interfaces in `cwc-desktop`, not in core.** They live in `model.client` (`Backend` with
   `AuthClient`, `ProfileClient`, `SourceReportClient`, `PurityReportClient`). `LocalBackend`
   wraps the core services exactly as before; `model.remote.RemoteBackend` talks to the API over
@@ -649,6 +649,18 @@ two path changes:
   - **Busy buttons:** while a report is being filed, its Submit button is disabled and says
     "Sending…". The profile's Save and the history's Show buttons are disabled while their
     request runs, and the server choice is locked while signing in.
+- **Open follow-ups (for P4.4):**
+  - **Events from an old connection:** `Main.serverEvents` is shared by every connection, so after a
+    mode switch an old connection's late "unavailable" or 401 (e.g. a sign-out still running after
+    `closeBackend`'s 2 s wait) can show the offline banner over, or end, a new local session.
+    Unlikely and harmless to data. Fix: give each connection its own events object that drops
+    events unless its backend is still the current one; at the same time, have
+    `ServerConnection` clear the token on a 401 only if it is still the token that request
+    used (today this is safe only because all requests share one background thread).
+  - **One background thread:** a stalled request (up to 15 s) delays the next one, e.g. a local
+    sign-in right after switching away from a stalled server. Consider an executor per backend.
+  - **No confirmation for a report filed just before signing out:** the report is filed but the
+    toast is dropped with the old session. Acceptable; revisit with the web client.
 
 **Work**
 - The client interfaces from §3.2: local and remote implementations.
@@ -663,6 +675,10 @@ two path changes:
    - the token never touches disk (scan the local database and the home directory).
 3. Contract tests against recorded responses pass.
 
+> The flow check bans alice with the same SQL statement as `JdbcAccountRepository.setBanned`,
+> because the ban endpoint comes with P4.4. Like the local-mode harnesses, the flow check runs
+> outside the repo (Xvfb, a local server). P4.4 repeats the ban step through the API.
+
 ### P4.4 — Admin and security log over the API
 
 **Work**
@@ -670,6 +686,7 @@ two path changes:
 - Security log keyset paging.
 - Nightly retention job.
 - Desktop admin screens work in server mode ("Load older" paging).
+- The P4.3 follow-ups: events per connection, token cleared on a 401 only if unchanged, executor per backend.
 
 **Acceptance**
 1. An admin cannot ban or delete themselves.

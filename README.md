@@ -277,7 +277,7 @@ that it opens its database. `tools/make-icons.py` regenerates the app icons in
 ## Server
 
 `cwc-server` is the shared server of Phase 4 (see [docs/PHASE4_PLAN.md](docs/PHASE4_PLAN.md)):
-a JSON API on Spring Boot 4.2 with PostgreSQL 16. So far (milestones P4.1 and P4.2) it has
+a JSON API on Spring Boot 4.2 with PostgreSQL 16. So far (milestones P4.1–P4.3) it has
 accounts, registration, login, sessions and the security log, water source and purity
 reports, and the purity history. The desktop app can use it (see
 [Using a server](#using-a-server)); administration over the API and the web client follow in
