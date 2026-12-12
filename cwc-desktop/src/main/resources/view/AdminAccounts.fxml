@@ -21,7 +21,7 @@
                         <Label fx:id="countBadge" managed="false" minWidth="-Infinity" styleClass="badge, badge-neutral" visible="false" />
                      </children>
                   </HBox>
-                  <Label styleClass="page-subtitle" text="Ban, unban or delete accounts. You cannot ban or delete your own account." wrapText="true" />
+                  <Label styleClass="page-subtitle" text="Ban, unban or delete accounts. You cannot act on your own account." wrapText="true" />
                </children>
             </VBox>
             <HBox styleClass="page-actions">
@@ -33,6 +33,10 @@
                   <Button fx:id="unbanButton" minWidth="-Infinity" mnemonicParsing="false" onAction="#unbanPressed" text="Unban">
                      <graphic><FontIcon iconLiteral="mdoal-check_circle_outline" /></graphic>
                      <tooltip><Tooltip text="Let the selected account sign in again" /></tooltip>
+                  </Button>
+                  <Button fx:id="signOutButton" managed="false" minWidth="-Infinity" mnemonicParsing="false" onAction="#signOutPressed" text="Sign out everywhere" visible="false">
+                     <graphic><FontIcon iconLiteral="mdoal-exit_to_app" /></graphic>
+                     <tooltip><Tooltip text="End every session of the selected account" /></tooltip>
                   </Button>
                   <Button fx:id="deleteButton" minWidth="-Infinity" mnemonicParsing="false" onAction="#deletePressed" styleClass="danger, button-outlined" text="Delete">
                      <graphic><FontIcon iconLiteral="mdoal-delete" /></graphic>
@@ -64,5 +68,13 @@
                   <TableColumn fx:id="statusColumn" minWidth="84" prefWidth="90" text="Status" />
          </columns>
       </TableView>
+      <HBox alignment="CENTER">
+         <children>
+            <Button fx:id="loadMoreButton" managed="false" minWidth="-Infinity" mnemonicParsing="false" onAction="#loadMorePressed" styleClass="button-outlined" text="Load more" visible="false">
+               <graphic><FontIcon iconLiteral="mdoal-expand_more" /></graphic>
+               <tooltip><Tooltip text="Show the next accounts" /></tooltip>
+            </Button>
+         </children>
+      </HBox>
    </children>
 </VBox>

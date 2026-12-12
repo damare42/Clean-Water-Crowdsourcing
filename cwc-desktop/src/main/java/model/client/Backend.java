@@ -25,6 +25,10 @@ public interface Backend extends AutoCloseable {
 
     PurityReportClient purityReports();
 
+    AdminClient admin();
+
+    SecurityLogClient securityLog();
+
     /**
      * Forgets the session (and, for a server, its token); never throws.
      */

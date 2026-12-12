@@ -277,11 +277,11 @@ that it opens its database. `tools/make-icons.py` regenerates the app icons in
 ## Server
 
 `cwc-server` is the shared server of Phase 4 (see [docs/PHASE4_PLAN.md](docs/PHASE4_PLAN.md)):
-a JSON API on Spring Boot 4.2 with PostgreSQL 16. So far (milestones P4.1–P4.3) it has
+a JSON API on Spring Boot 4.2 with PostgreSQL 16. So far (milestones P4.1–P4.4) it has
 accounts, registration, login, sessions and the security log, water source and purity
-reports, and the purity history. The desktop app can use it (see
-[Using a server](#using-a-server)); administration over the API and the web client follow in
-later milestones. **Nothing is deployed**: you can run it on your own computer, and hosting is
+reports, the purity history, and administration (accounts and the security log). The desktop
+app can use it (see [Using a server](#using-a-server)); the web client follows in a later
+milestone. **Nothing is deployed**: you can run it on your own computer, and hosting is
 decided later.
 
 ### Using a server
@@ -304,10 +304,13 @@ table). Switch back with **This computer only**. In server mode:
   report form shows the number as **New**, because the server assigns it.
 - **Password:** the profile page has a **Password** section (not in local mode). Changing the
   password signs out your other sessions.
-- **Administration** (accounts, security log) is not available over the server yet. Create the
-  first administrator with the server's `create-admin` command.
+- **Administration:** an administrator (create the first one with the server's `create-admin`
+  command) gets the **Accounts** and **Security log** pages for the server's accounts. The
+  accounts page also has **Sign out everywhere**, which ends all sessions of the selected
+  account; the lists come in pages (**Load more**, **Load older**), and the security log shows
+  each event's client address. Administrators cannot ban, delete or sign out their own account.
 - **Ended sessions:** if the server ends your session (expired, password changed elsewhere,
-  account banned or deleted), your next action takes you back to the sign-in page with the
+  account banned or deleted, signed out everywhere by an administrator), your next action takes you back to the sign-in page with the
   reason, e.g. the ban message.
 - **Offline:** if the server cannot be reached, a banner says so, with a **Retry** button.
   Nothing is lost and you stay signed in.
@@ -382,6 +385,12 @@ or as environment variables with the dots made underscores and the dashes droppe
 `cwc.rate-limits.register-per-hour` (5) and `cwc.rate-limits.reports-per-minute` (30, per
 account).
 
+**Housekeeping.** Every night at 03:17 server time (`cwc.maintenance.cron`) the server deletes
+sessions that can no longer be used, old login-failure and revocation rows, and security log
+events older than `cwc.security-log.retention-days` (environment variable
+`CWC_SECURITY_LOG_RETENTION_DAYS`, default 365, at least 1). That job is the only code that may
+delete from the security log (see [How the server protects accounts](#how-the-server-protects-accounts)).
+
 ### API
 
 All endpoints are under `/api/v1` and speak JSON; the full description is the generated
@@ -397,6 +406,11 @@ All endpoints are under `/api/v1` and speak JSON; the full description is the ge
 | POST | `/auth/password` | Change the password (`currentPassword`, `newPassword`); signs out the account's other sessions |
 | GET | `/auth/csrf` | CSRF token for browser clients |
 | PATCH | `/me` | Change profile fields (missing fields keep their value) |
+| GET | `/admin/accounts` | Admin: list accounts by username, `?after=<nextAfter>&limit=<1-200>` (default 50) |
+| POST | `/admin/accounts/{id}/ban`, `/unban` | Admin: ban an account (its sessions end at once) or lift the ban |
+| DELETE | `/admin/accounts/{id}` | Admin: delete an account (soft delete; its sessions end, its reports are kept); 204 |
+| POST | `/admin/accounts/{id}/sessions/revoke` | Admin: sign an account out everywhere; `{revoked}` |
+| GET | `/admin/security-log` | Admin: events newest first, `?before=<nextBefore>&limit=<1-200>` (default 50) |
 | POST | `/source-reports` | File a water source report (`latitude`, `longitude`, `waterType`, `waterCondition`); 201 |
 | GET | `/source-reports` | List them: `?bbox=minLat,minLon,maxLat,maxLon&after=<number>&limit=<1-500>` |
 | GET | `/source-reports/{number}` | One report |
@@ -418,6 +432,16 @@ an account keeps its reports.
 most 500); pass the page's `nextAfter` as `after` to get the next one, and `nextAfter` is null on
 the last page. `bbox` limits a list to a rectangle; a `minLon` greater than `maxLon` means it
 crosses the 180th meridian (e.g. `-20,170,0,-170` around Fiji).
+
+**Administration.** The `/admin` endpoints need an Admin account: every other account gets
+403, recorded in the security log, whatever its parameters (the permission is checked first). Accounts are named by their id (from the list). An unknown, deleted or
+malformed id is 404; acting on your own account, banning a banned account or unbanning one that
+is not banned is 409. A revoked session's next request gets 401 with `reason` `banned`,
+`deleted` or `signed_out`. Admin actions run one at a time and check the administrator again,
+so two administrators cannot ban each other at the same moment. Every action is recorded with
+the administrator's and the account's ids and the client address. The security log pages are
+keyset pages on the event id; events become visible in id order, so paging never shows an
+event twice or skips one, even while new ones are written.
 
 **Purity history.** The history gives the same numbers as the desktop app's chart: reports
 within `radiusKm` (great-circle distance) of the location, filed in `year`, averaged per
@@ -472,7 +496,9 @@ while it is out of date):
   case (`"worker"` instead of `"Worker"`) are all rejected. The CSRF token is only accepted in
   the `X-CSRF-TOKEN` header, never as a URL or form parameter.
 - The security log (`security_log`) records the client address of each event. Database
-  triggers refuse every update and delete (only a future retention job may delete old rows).
+  triggers refuse every update and delete. Only the nightly retention job may delete, and only
+  events older than the retention period: it turns the triggers' exception on
+  (`cwc.retention_job = 'on'`) for its own transaction only.
   This protects against accidental changes and application bugs, **not** against someone
   holding the database role that owns the tables, which can drop or disable the triggers.
   Today the server uses one role for everything; separating them (a migration owner, and a
@@ -484,10 +510,10 @@ while it is out of date):
 
 `./mvnw verify` runs the server's tests without a database: the acceptance scenarios
 (registration, login, lockout, rate limits, revocation, CSRF, headers, errors, the role ×
-endpoint matrix for reports, history parity with the core on random data) run over
+endpoint matrix for reports, history parity with the core on random data, the admin API) run over
 real HTTP against the whole server with in-memory storage. The integration tests run the
 same scenarios, the repository contract tests and schema checks against a real
-PostgreSQL 16:
+PostgreSQL 16, plus the security log's retention job and paging under concurrent writers:
 
 ```sh
 sudo pg_ctlcluster 16 main start
@@ -592,7 +618,11 @@ this, which is the same person who could read or replace the database file anywa
   tampered hash cannot freeze a login. If upgrading a weak hash fails to save, the login
   still succeeds and the upgrade is retried next time.
 - Usernames are unique ignoring case and surrounding whitespace (`Alice` and `alice` are
-  the same account) and may not contain spaces.
+  the same account) and may not contain spaces. New usernames also may not contain
+  invisible characters (Unicode format characters such as text-direction controls and
+  zero-width spaces, or control characters), which could make one name look like another;
+  accounts that already have such a name can still sign in. The administrators' tables show
+  such characters spelled out, e.g. `<U+202E>`.
 - On Linux and macOS the `.cwc` directory and the database file are created readable by
   the owner only. If they already exist with wider permissions and belong to you, they
   are tightened on start (`700` for `~/.cwc`, `600` for the file); a directory you chose
@@ -657,6 +687,11 @@ can read (**Security Log** page, newest first):
 | Administrator created | the first administrator is created at start-up                     |
 | Account banned / unbanned / deleted | an administrator does so (who did it is in "By")      |
 | Permission denied     | an account, or nobody, tries something its type does not allow      |
+
+A server also records **Password changed**, **Signed out everywhere** (an administrator ended
+an account's sessions), **Rate limited** and, later, **Imported**, and each event's client
+address (the **Address** column in server mode). The server keeps events for
+`cwc.security-log.retention-days` (default 365); see [Configuration](#configuration).
 
 Login attempts are recorded under the attempted id in normalized form (trimmed, lower
 case). Passwords are never recorded. The id field is recorded as typed (normalized),

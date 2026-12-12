@@ -179,6 +179,27 @@ public final class AuthService {
      *         written; the login is then refused
      */
     public LoginResult authenticate(String id, char[] password) {
+        return check(id, password, true);
+    }
+
+    /**
+     * Checks the password of a signed-in account before a sensitive change (e.g. a new
+     * password), with the same rules as {@link #authenticate}: a locked id is refused, a
+     * wrong password is recorded as a failed login and counts towards the lockout, and a
+     * banned account is refused. A correct password is not recorded as a login
+     * ({@link SecurityEventType#LOGIN_SUCCESS}): the account was signed in already.
+     *
+     * @param id the account id, in any case
+     * @param password the password; not modified, the caller should clear it
+     * @return the outcome
+     * @throws DataAccessException if the accounts or the security log cannot be read or
+     *         written; the check then fails
+     */
+    public LoginResult verifyPassword(String id, char[] password) {
+        return check(id, password, false);
+    }
+
+    private LoginResult check(String id, char[] password, boolean isLogin) {
         String key = attemptKey(id);
         Optional<Instant> lockedUntil = lockedUntil(key, log.now());
         if (lockedUntil.isPresent()) {
@@ -209,8 +230,10 @@ public final class AuthService {
             // deleted between the two reads
             return failed(key, "unknown id");
         }
-        log.record(SecurityEventType.LOGIN_SUCCESS, account.get().getId(), key, "");
-        LOGGER.log(Level.INFO, "Logged in {0}", forLog(account.get().getId()));
+        if (isLogin) {
+            log.record(SecurityEventType.LOGIN_SUCCESS, account.get().getId(), key, "");
+            LOGGER.log(Level.INFO, "Logged in {0}", forLog(account.get().getId()));
+        }
         return LoginResult.success(account.get());
     }
 
@@ -284,10 +307,10 @@ public final class AuthService {
 
     /**
      * @param id the account id to check
-     * @return true if the id is valid and no account has it (ignoring case)
+     * @return true if the id is valid for a new account and no account has it (ignoring case)
      */
     public boolean isIdAvailable(String id) {
-        return Validation.isValidId(id) && !accounts.existsById(id);
+        return Validation.isValidNewId(id) && !accounts.existsById(id);
     }
 
     /**

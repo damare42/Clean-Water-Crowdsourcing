@@ -1,0 +1,3 @@
+200 application/json
+
+{"items":[{"id":"cf6d000b-c2df-4bca-9796-0c735b7ab002","username":"alice","accountType":"Worker","firstName":"Alice","lastName":"Smith","email":"alice@example.org","banned":false},{"id":"abb36a0b-450b-48b3-8bbd-de412f8fa161","username":"bob","accountType":"User","firstName":"Bob","lastName":"Smith","email":"bob@example.org","banned":false}],"nextAfter":"bob"}

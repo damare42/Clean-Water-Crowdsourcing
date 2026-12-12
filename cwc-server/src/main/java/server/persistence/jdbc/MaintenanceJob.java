@@ -6,11 +6,20 @@ import org.springframework.scheduling.annotation.Scheduled;
 import server.config.CwcProperties;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 
 /**
- * Daily housekeeping: deletes sessions that can no longer be used and prunes
- * {@code login_failures}. (The security log's retention job comes with P4.4.)
+ * Nightly housekeeping:
+ * <ul>
+ *     <li>deletes sessions that can no longer be used;</li>
+ *     <li>prunes {@code login_failures} (older than a day) and {@code revoked_sessions}
+ *         (older than the longest a session can live);</li>
+ *     <li>the security log's retention: deletes events older than
+ *         {@code cwc.security-log.retention-days} (default 365), in a transaction of its own,
+ *         the only place where the append-only log may be deleted from.</li>
+ * </ul>
+ * Each step runs on its own, so one failing step does not stop the others.
  */
 public class MaintenanceJob {
 
@@ -30,16 +39,39 @@ public class MaintenanceJob {
     }
 
     /**
-     * Runs every night at 03:17 server time.
+     * Runs every night at 03:17 server time (cron {@code cwc.maintenance.cron}).
      */
     @Scheduled(cron = "${cwc.maintenance.cron:0 17 3 * * *}")
     public void run() {
         Instant now = clock.instant();
         CwcProperties.Sessions s = properties.getSessions();
-        int expired = sessions.deleteExpired(now, s.getWebIdle(), s.getDesktopIdle());
-        int pruned = log.pruneLoginFailures(now.minus(JdbcSecurityLogRepository.LOGIN_FAILURE_RETENTION));
-        int revocations = sessions.pruneRevocations(now.minus(s.getDesktopAbsolute()));
-        LOGGER.info("Maintenance: deleted {} expired sessions, {} old login-failure rows and {} old revocations",
-                expired, pruned, revocations);
+        step("expired sessions", () -> sessions.deleteExpired(now, s.getWebIdle(), s.getDesktopIdle()));
+        step("old login-failure rows",
+                () -> log.pruneLoginFailures(now.minus(JdbcSecurityLogRepository.LOGIN_FAILURE_RETENTION)));
+        step("old revocations", () -> sessions.pruneRevocations(now.minus(s.getDesktopAbsolute())));
+        retainSecurityLog(now);
+    }
+
+    /**
+     * Deletes the security log events older than the retention period (and only those).
+     *
+     * @param now the current time
+     * @return how many events were deleted, or -1 if it failed
+     */
+    public int retainSecurityLog(Instant now) {
+        Duration retention = Duration.ofDays(properties.getSecurityLog().getRetentionDays());
+        return step("security log events older than " + retention.toDays() + " days",
+                () -> log.deleteEventsBefore(now.minus(retention)));
+    }
+
+    private static int step(String what, java.util.function.IntSupplier work) {
+        try {
+            int count = work.getAsInt();
+            LOGGER.info("Maintenance: deleted {} {}", count, what);
+            return count;
+        } catch (RuntimeException e) {
+            LOGGER.error("Maintenance: could not delete {}", what, e);
+            return -1;
+        }
     }
 }

@@ -1,0 +1,3 @@
+409 application/problem+json
+
+{"detail":"You cannot ban your own account","status":409,"title":"Conflict"}

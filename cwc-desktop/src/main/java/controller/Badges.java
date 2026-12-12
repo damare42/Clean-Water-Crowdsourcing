@@ -4,6 +4,7 @@ import javafx.scene.control.Label;
 import model.AccountType;
 import model.WaterPurityCondition;
 import model.WaterSourceCondition;
+import model.client.LogEntry;
 import model.security.SecurityEventType;
 
 /**
@@ -35,7 +36,7 @@ public final class Badges {
     }
 
     /**
-     * @param value a condition, account type or security event type
+     * @param value a condition, account type, security event type or security log row
      * @return the badge style for it
      */
     public static String styleOf(Object value) {
@@ -63,6 +64,17 @@ public final class Badges {
                 case ACCOUNT_BANNED, ACCOUNT_DELETED -> DANGER;
                 case REGISTRATION, ADMIN_CREATED, ACCOUNT_UNBANNED -> SUCCESS;
                 case LOGIN_SUCCESS -> NEUTRAL;
+            };
+        }
+        if (value instanceof LogEntry entry) {
+            if (entry.coreType().isPresent()) {
+                return styleOf(entry.coreType().get());
+            }
+            return switch (entry.type()) {
+                case "RATE_LIMITED" -> WARNING;
+                case "SESSION_REVOKED" -> DANGER;
+                case "PASSWORD_CHANGED" -> INFO;
+                default -> NEUTRAL;
             };
         }
         return NEUTRAL;

@@ -30,8 +30,8 @@ public class InMemoryStorageConfiguration {
     }
 
     @Bean
-    InMemoryServerEventLog serverEventLog() {
-        return new InMemoryServerEventLog();
+    InMemoryServerEventLog serverEventLog(ResettableSecurityLogRepository log) {
+        return new InMemoryServerEventLog(log);
     }
 
     @Bean
@@ -54,19 +54,54 @@ public class InMemoryStorageConfiguration {
         return new NoOpTransactionManager();
     }
 
-    /** The core's in-memory security log, which can be emptied between tests. */
-    public static final class ResettableSecurityLogRepository implements model.persistence.SecurityLogRepository {
+    /**
+     * The core's in-memory security log, which can be emptied between tests. It also keeps
+     * every row (core and server events, see {@link InMemoryServerEventLog}) in one sequence
+     * for the admin API's keyset pages.
+     */
+    public static final class ResettableSecurityLogRepository implements model.persistence.SecurityLogRepository,
+            server.persistence.SecurityLogReader {
         private volatile InMemorySecurityLogRepository delegate = new InMemorySecurityLogRepository();
+        private final java.util.List<server.persistence.LoggedEvent> rows = new java.util.ArrayList<>();
 
-        public void clear() {
+        public synchronized void clear() {
             delegate = new InMemorySecurityLogRepository();
+            rows.clear();
         }
 
         @Override
-        public model.security.SecurityEvent append(java.time.Instant occurredAt,
-                                                   model.security.SecurityEventType type, String actor,
-                                                   String subject, String detail) {
-            return delegate.append(occurredAt, type, actor, subject, detail);
+        public synchronized model.security.SecurityEvent append(java.time.Instant occurredAt,
+                                                                model.security.SecurityEventType type, String actor,
+                                                                String subject, String detail) {
+            model.security.SecurityEvent event = delegate.append(occurredAt, type, actor, subject, detail);
+            addRow(event.occurredAt(), type.name(), null, event.actor(), null, event.subject(), event.detail());
+            return event;
+        }
+
+        /** Appends a core event with exact account ids (admin actions). */
+        synchronized void appendWithIds(java.time.Instant occurredAt, model.security.SecurityEventType type,
+                                        java.util.UUID actorId, String actor, java.util.UUID subjectId,
+                                        String subject, String detail) {
+            model.security.SecurityEvent event = delegate.append(occurredAt, type, actor, subject, detail);
+            addRow(event.occurredAt(), type.name(), actorId, event.actor(), subjectId, event.subject(),
+                    event.detail());
+        }
+
+        synchronized void addRow(java.time.Instant at, String type, java.util.UUID actorId, String actor,
+                                 java.util.UUID subjectId, String subject, String detail) {
+            rows.add(new server.persistence.LoggedEvent(rows.size() + 1L, at, type, actorId, actor, subjectId,
+                    subject, server.context.CurrentRequest.clientIp(), detail));
+        }
+
+        @Override
+        public synchronized java.util.List<server.persistence.LoggedEvent> newestFirst(long before, int limit) {
+            java.util.List<server.persistence.LoggedEvent> page = new java.util.ArrayList<>();
+            for (int i = rows.size() - 1; i >= 0 && page.size() < limit; i--) {
+                if (rows.get(i).id() < before) {
+                    page.add(rows.get(i));
+                }
+            }
+            return page;
         }
 
         @Override

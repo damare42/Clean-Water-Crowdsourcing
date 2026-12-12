@@ -11,6 +11,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -30,7 +31,9 @@ import java.util.logging.Logger;
  * The HTTP connection to the server's API (java.net.http): JSON in and out, the system
  * proxy settings, short timeouts, no redirects. It holds the session token in memory only:
  * it is sent as {@code Authorization: Bearer}, never written anywhere and never logged, and
- * forgotten on sign-out or when the server refuses it.
+ * forgotten on sign-out or when the server refuses it. A refusal only forgets the token the
+ * refused request carried: an answer that arrives after a new sign-in leaves the new
+ * session alone.
  * <p>
  * Every request is marked {@code X-CWC-Client: desktop}, so the server returns the token in
  * the body and expects no cookie and no CSRF token.
@@ -62,7 +65,7 @@ public final class ServerConnection {
     private final ServerEvents events;
     private final String userAgent;
     private final Duration requestTimeout;
-    private volatile String token;
+    private final AtomicReference<String> token = new AtomicReference<>();
 
     /**
      * @param server the server
@@ -106,23 +109,34 @@ public final class ServerConnection {
      * @return true while a session token is held
      */
     public boolean hasSession() {
-        return token != null;
+        return token.get() != null;
     }
 
     /** Keeps the token of a new session (in memory only). */
     void startSession(String newToken) {
-        token = Objects.requireNonNull(newToken, "token");
+        token.set(Objects.requireNonNull(newToken, "token"));
     }
 
     /** Forgets the session token. */
     void endSession() {
-        token = null;
+        token.set(null);
     }
 
     /**
-     * Sends a request and reads the answer. A 401 on a request with the session ends the
-     * session: the app is told ({@link ServerEvents#sessionEnded}) and
-     * {@link SessionEndedException} is thrown. Other statuses are returned for the caller to
+     * Forgets the session token if it is still the given one.
+     *
+     * @param refused the token the server refused
+     * @return true if that was the session's token (and is now forgotten)
+     */
+    boolean endSessionIf(String refused) {
+        return refused != null && token.compareAndSet(refused, null);
+    }
+
+    /**
+     * Sends a request and reads the answer. A 401 on a request with the session ends that
+     * session: {@link SessionEndedException} is thrown, and if the refused token is still
+     * the current one it is forgotten and the app is told ({@link ServerEvents#sessionEnded});
+     * a session started meanwhile is kept. Other statuses are returned for the caller to
      * interpret.
      *
      * @param method GET, POST, PATCH, ...
@@ -133,7 +147,7 @@ public final class ServerConnection {
      *         something that is not the API's JSON
      */
     public Response send(String method, String path, byte[] body, boolean withSession) {
-        String sessionToken = token;
+        String sessionToken = token.get();
         if (withSession && sessionToken == null) {
             events.sessionEnded(MSG_SESSION_ENDED);
             throw new SessionEndedException(MSG_SESSION_ENDED);
@@ -198,11 +212,14 @@ public final class ServerConnection {
         events.serverAvailable();
         Response result = new Response(status, json, response.headers().firstValue("Retry-After"));
         if (status == 401 && withSession) {
-            token = null;
             Object reason = json.get("reason");
             String message = reason == null ? MSG_SESSION_ENDED : result.detail().orElse(MSG_SESSION_ENDED);
-            LOGGER.log(Level.INFO, "The server ended the session ({0})", reason == null ? "no reason" : reason);
-            events.sessionEnded(message);
+            if (endSessionIf(sessionToken)) {
+                LOGGER.log(Level.INFO, "The server ended the session ({0})", reason == null ? "no reason" : reason);
+                events.sessionEnded(message);
+            } else {
+                LOGGER.log(Level.FINE, "A refusal for an earlier session arrived late; the current session stays");
+            }
             throw new SessionEndedException(message);
         }
         return result;
@@ -281,6 +298,6 @@ public final class ServerConnection {
     /** Never shows the token. */
     @Override
     public String toString() {
-        return "ServerConnection[" + server.url() + (token == null ? "" : ", signed in") + "]";
+        return "ServerConnection[" + server.url() + (token.get() == null ? "" : ", signed in") + "]";
     }
 }

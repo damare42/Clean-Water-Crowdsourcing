@@ -69,6 +69,23 @@ class ValidationTest {
         assertFalse(Validation.isValidId(id));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"ad‮min", "bo​b", "﻿bob", "b‌ob", "b‍ob", "b⁦ob",
+            "b­ob", "a\u0001b", "a\u007Fb"})
+    void newIdsMayNotContainInvisibleCharacters(String id) {
+        assertTrue(Validation.isValidId(id), "an existing account with this id still loads and signs in");
+        assertFalse(Validation.isValidNewId(id));
+        assertTrue(Validation.hasInvisibleCharacters(id));
+        assertEquals(Optional.of(Validation.MSG_INVISIBLE_ID), Validation.validateRegistration(id, AccountType.User,
+                "Bob", "Smith", "b@example.com", "b@example.com", "secret1".toCharArray(), "secret1".toCharArray()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"bob", "café", "日本", "o'neil", "a.b-c_d", "  bob  "})
+    void ordinaryIdsAreValidNewIds(String id) {
+        assertTrue(Validation.isValidNewId(id));
+    }
+
     @Test
     void idsAreNormalizedForDisplayAndLookup() {
         assertEquals("Alice", Validation.normalizeId("  Alice\t"));

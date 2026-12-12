@@ -11,6 +11,7 @@ import model.persistence.InMemoryAccountRepository;
 import model.persistence.InMemorySecurityLogRepository;
 import model.security.LockoutPolicy;
 import model.security.PasswordHasher;
+import model.security.SecurityEventType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -157,6 +158,22 @@ class AuthServiceTest {
                 () -> register(id, AccountType.User, "secret1"));
 
         assertEquals(Validation.MSG_INVALID_ID, e.getMessage());
+    }
+
+    @Test
+    void registerRefusesInvisibleCharactersButOldAccountsStillSignIn() {
+        String spoof = "ro‮ot";
+        assertEquals(Validation.MSG_INVISIBLE_ID, assertThrows(IllegalArgumentException.class,
+                () -> register(spoof, AccountType.User, "secret1")).getMessage());
+        assertEquals(Validation.MSG_INVISIBLE_ID, assertThrows(IllegalArgumentException.class,
+                () -> auth.createFirstAdministrator("ad​min", "Ada", "Admin", "a@example.com", "a@example.com",
+                        pw("secret1"), pw("secret1"))).getMessage());
+        assertTrue(accounts.findById(spoof).isEmpty(), "nothing stored");
+        assertFalse(auth.isIdAvailable(spoof));
+
+        // An account stored before the rule keeps working.
+        accounts.add(Account.create(AccountType.User, spoof, "Old", "Name", "o@example.com"), hasher.hash(pw("secret1")));
+        assertEquals(spoof, auth.authenticate(spoof, pw("secret1")).getAccount().orElseThrow().getId());
     }
 
     @Test
@@ -360,5 +377,30 @@ class AuthServiceTest {
         assertTrue(auth.findAccount(null).isEmpty());
         assertFalse(accounts.existsById("ghost"));
         assertTrue(auth.isIdAvailable("ghost"));
+    }
+
+    @Test
+    void verifyingThePasswordOfASignedInAccountIsNotALogin() {
+        register("alice", AccountType.User, "secret1");
+        int before = securityEvents.findNewestFirst(1000).size();
+
+        assertTrue(auth.verifyPassword("alice", pw("secret1")).isSuccess());
+        assertEquals(before, securityEvents.findNewestFirst(1000).size(), "a correct password records nothing");
+
+        assertFalse(auth.verifyPassword("alice", pw("wrong11")).isSuccess());
+        assertEquals(SecurityEventType.LOGIN_FAILURE, securityEvents.findNewestFirst(1).get(0).type(),
+                "a wrong one counts as a failed login");
+        assertTrue(securityEvents.findNewestFirst(1000).stream()
+                .noneMatch(e -> e.type() == SecurityEventType.LOGIN_SUCCESS && e.subject().equals("alice")));
+    }
+
+    @Test
+    void verifyingThePasswordFollowsTheLockout() {
+        register("alice", AccountType.User, "secret1");
+        for (int i = 0; i < LockoutPolicy.DEFAULT.maxFailures(); i++) {
+            auth.verifyPassword("alice", pw("wrong11"));
+        }
+        assertEquals(LoginResult.Status.LOCKED, auth.verifyPassword("alice", pw("secret1")).getStatus());
+        assertEquals(LoginResult.Status.LOCKED, auth.authenticate("alice", pw("secret1")).getStatus());
     }
 }

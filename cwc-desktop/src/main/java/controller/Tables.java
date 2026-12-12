@@ -22,6 +22,33 @@ final class Tables {
     }
 
     /**
+     * Shows invisible characters (format characters such as bidi controls and zero-width
+     * spaces, and control characters) as {@code <U+202E>}, so that a name containing them
+     * cannot pass for another one in the administrators' tables.
+     *
+     * @param text the text, or null
+     * @return the text with those characters spelled out ("" for null)
+     */
+    static String revealInvisible(String text) {
+        if (text == null) {
+            return "";
+        }
+        if (!model.Validation.hasInvisibleCharacters(text)) {
+            return text;
+        }
+        StringBuilder shown = new StringBuilder();
+        text.codePoints().forEach(c -> {
+            int type = Character.getType(c);
+            if (type == Character.FORMAT || type == Character.CONTROL) {
+                shown.append(String.format("<U+%04X>", c));
+            } else {
+                shown.appendCodePoint(c);
+            }
+        });
+        return shown.toString();
+    }
+
+    /**
      * Makes a column show one property of the row, sorted by the property's natural
      * order (or the column's comparator) and displayed with the given formatter.
      *

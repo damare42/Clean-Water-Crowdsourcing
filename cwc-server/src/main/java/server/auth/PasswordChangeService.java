@@ -24,10 +24,10 @@ import java.util.UUID;
  * same transaction. Passwords are taken as {@code char[]}, never logged, and only stored as
  * PBKDF2 hashes.
  * <p>
- * The current password is checked like a login ({@link AuthService#authenticate}): a wrong
+ * The current password is checked like a login ({@link AuthService#verifyPassword}): a wrong
  * one counts towards the account's lockout and is recorded in the security log, and a locked
- * account cannot change its password either. The change is made by the session's account
- * id, never by username.
+ * account cannot change its password either; a correct one is not recorded as a new login.
+ * The change is made by the session's account id, never by username.
  */
 public class PasswordChangeService {
 
@@ -67,7 +67,7 @@ public class PasswordChangeService {
     public int change(CurrentSession session, char[] current, char[] replacement) {
         String id = session.account().getId();
         UUID accountId = session.accountId();
-        LoginResult check = auth.authenticate(id, current);
+        LoginResult check = auth.verifyPassword(id, current);
         Optional<UUID> checked = check.getAccount().flatMap(a -> accounts.findUuid(a.getId()));
         if (!check.isSuccess() || !checked.equals(Optional.of(accountId))) {
             LOGGER.info("Refused password change for account {}: {}", accountId, check.getStatus());

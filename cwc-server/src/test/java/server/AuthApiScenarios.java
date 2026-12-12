@@ -3,6 +3,9 @@ package server;
 import model.Account;
 import model.AccountType;
 import model.Validation;
+import model.persistence.SecurityLogRepository;
+import model.security.PasswordHasher;
+import model.security.SecurityEventType;
 import model.service.AccountService;
 import model.service.LoginResult;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +24,7 @@ import server.support.SettableClock;
 
 import java.io.ByteArrayInputStream;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -55,6 +59,10 @@ abstract class AuthApiScenarios {
     protected ServerAccountRepository accounts;
     @Autowired
     protected SessionRepository sessions;
+    @Autowired
+    protected SecurityLogRepository securityLog;
+    @Autowired
+    protected PasswordHasher hasher;
 
     /** Passwords and tokens used by the test, which must never appear in the output. */
     protected final List<String> secrets = new ArrayList<>();
@@ -121,6 +129,24 @@ abstract class AuthApiScenarios {
     }
 
     // 1. Register, login, logout
+
+    @Test
+    void usernamesWithInvisibleCharactersAreRefusedButOldOnesStillSignIn() {
+        for (String name : List.of("ro‮ot", "bo​b", "﻿eve", "jo‍hn")) {
+            Response r = desktop().post("/api/v1/auth/register", json("username", name, "accountType", "User",
+                    "firstName", "Alice", "lastName", "Smith", "email", "spoof@example.org", "password", PASSWORD));
+            assertEquals(400, r.status(), r::toString);
+            assertEquals(Validation.MSG_INVISIBLE_ID, r.detail());
+            assertTrue(accounts.findUuid(name).isEmpty(), "nothing stored");
+        }
+        // An account created before the rule (e.g. imported) can still sign in.
+        String old = "ma​x";
+        accounts.add(Account.create(AccountType.User, old, "Old", "Name", "old@example.org"),
+                hasher.hash(PASSWORD.toCharArray()));
+        Response login = login(desktop(), old, PASSWORD);
+        assertEquals(200, login.status(), login::toString);
+        assertEquals(old, login.json().path("account").path("username").asString());
+    }
 
     @Test
     void desktopRegisterLoginLogout() {
@@ -282,6 +308,7 @@ abstract class AuthApiScenarios {
         assertEquals(Validation.MSG_INVALID_PASSWORD, invalid.detail());
         assertEquals(200, b.get("/api/v1/auth/me").status(), "failed changes revoke nothing");
 
+        int logins = securityLog.countAfter(SecurityEventType.LOGIN_SUCCESS, "alice", Instant.EPOCH);
         Response changed = a.post("/api/v1/auth/password",
                 json("currentPassword", PASSWORD, "newPassword", "Better456"));
         assertEquals(204, changed.status(), changed::toString);
@@ -294,6 +321,8 @@ abstract class AuthApiScenarios {
         UUID id = accounts.findUuid("alice").orElseThrow();
         assertEquals(1, sessions.countForAccount(id));
         assertEquals(1, countServerEvents("PASSWORD_CHANGED"));
+        assertEquals(logins, securityLog.countAfter(SecurityEventType.LOGIN_SUCCESS, "alice", Instant.EPOCH),
+                "checking the current password is not a login");
 
         assertEquals(401, login(desktop(), "alice", PASSWORD).status(), "old password");
         assertEquals(200, login(desktop(), "alice", "Better456").status(), "new password");

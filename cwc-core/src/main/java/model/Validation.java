@@ -35,6 +35,8 @@ public final class Validation {
 
     public static final String MSG_INVALID_ID =
             "Username must be at least " + MIN_ID_LENGTH + " characters and contain no spaces";
+    public static final String MSG_INVISIBLE_ID =
+            "Username must not contain invisible or text-direction characters";
     public static final String MSG_ID_TAKEN = "Username is already taken";
     public static final String MSG_ACCOUNT_TYPE_REQUIRED = "Please select an account type";
     public static final String MSG_INVALID_NAME =
@@ -119,6 +121,33 @@ public final class Validation {
      */
     public static boolean isValidId(String id) {
         return id != null && ID.matcher(id.strip()).matches();
+    }
+
+    /**
+     * The stricter rule for a new account id: valid ({@link #isValidId}) and without
+     * invisible characters. Existing ids are only held to {@link #isValidId}, so accounts
+     * created before this rule can still be loaded and sign in.
+     *
+     * @param id the account id (username) to check; surrounding whitespace is ignored
+     * @return true if the id may be given to a new account
+     */
+    public static boolean isValidNewId(String id) {
+        return isValidId(id) && !hasInvisibleCharacters(id.strip());
+    }
+
+    /**
+     * Format characters (Unicode category Cf: bidi controls such as U+202E, zero-width
+     * space, joiners, the byte order mark ...) and control characters can make one name look
+     * like another, so new usernames may not contain them.
+     *
+     * @param text the text to check
+     * @return true if it contains a format or control character
+     */
+    public static boolean hasInvisibleCharacters(String text) {
+        return text != null && text.codePoints().anyMatch(c -> {
+            int type = Character.getType(c);
+            return type == Character.FORMAT || type == Character.CONTROL;
+        });
     }
 
     /**
@@ -313,6 +342,9 @@ public final class Validation {
                                                         char[] password, char[] passwordConfirm) {
         if (!isValidId(id)) {
             return Optional.of(MSG_INVALID_ID);
+        }
+        if (!isValidNewId(id)) {
+            return Optional.of(MSG_INVISIBLE_ID);
         }
         if (type == null) {
             return Optional.of(MSG_ACCOUNT_TYPE_REQUIRED);

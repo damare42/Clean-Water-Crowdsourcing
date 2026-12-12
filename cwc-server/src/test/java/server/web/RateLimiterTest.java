@@ -13,7 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class RateLimiterTest {
 
     private final SettableClock clock = new SettableClock();
-    private final InMemoryServerEventLog events = new InMemoryServerEventLog();
+    private final InMemoryServerEventLog events =
+            new InMemoryServerEventLog(new server.support.InMemoryStorageConfiguration.ResettableSecurityLogRepository());
     private final RateLimiter limiter = new RateLimiter("login", 10, Duration.ofMinutes(1), clock, events);
 
     @Test

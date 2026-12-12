@@ -24,8 +24,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   session returns to the sign-in page with the reason (e.g. the ban message), and an
   unreachable server shows a banner with Retry. The server tells a revoked token why (schema
   version 3, `revoked_sessions`).
+- Administration over the server (P4.4): `/api/v1/admin` lists accounts (keyset pages), bans,
+  unbans, deletes and signs accounts out everywhere, and pages the security log newest first
+  without gaps; every action is logged with the administrator's and the account's ids and the
+  client address. In server mode the desktop's Accounts and Security log pages now work, with
+  "Load more" / "Load older", "Sign out everywhere" and the client address. A nightly job
+  deletes security log events older than `cwc.security-log.retention-days` (default 365); it
+  is the only code allowed to delete from the log.
+- New usernames may not contain invisible characters (Unicode format characters such as
+  text-direction controls and zero-width spaces, or control characters), on the desktop and
+  on the server; existing accounts with such names can still sign in, and the admin tables show
+  the characters spelled out.
 
 ### Changed
+- The admin API checks the Admin permission before it looks at the request's parameters, so
+  every other account gets 403 (and a security log entry), never 400 or 404.
+- Changing the password on the server no longer records a "Login succeeded" event
+  (new core method `AuthService.verifyPassword`).
+- Desktop server mode: a late refusal of an earlier session no longer ends a newer one; events
+  from a connection no longer in use are dropped; each backend has its own background thread.
 - The security log and the server's text checks also treat the Unicode line and paragraph
   separators (U+2028, U+2029) as line breaks.
 - `cwc-core` may only use the `java.base` and `java.logging` JDK modules (compiler check).

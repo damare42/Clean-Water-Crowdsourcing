@@ -1,6 +1,7 @@
 package model.remote;
 
 import model.Account;
+import model.AccountSummary;
 import model.AccountType;
 import model.GeoPoint;
 import model.PurityHistory;
@@ -11,9 +12,13 @@ import model.WaterPurityReport;
 import model.WaterSourceCondition;
 import model.WaterSourceReport;
 import model.WaterSourceType;
+import model.client.AdminClient;
+import model.client.LogEntry;
+import model.client.SecurityLogClient;
 import model.client.SignInResult;
 import model.geo.JsonReader;
 import model.persistence.DataAccessException;
+import model.service.AccountService;
 import model.service.LoginResult;
 import model.service.PermissionDeniedException;
 import org.junit.jupiter.api.AfterEach;
@@ -45,7 +50,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * them are replaced by fakes). Covers every endpoint the desktop app uses, the requests it
  * sends (desktop marker, Bearer token, JSON bodies) and how it reads errors: problem
  * details, 401 (with and without a reason), 403, 404, 409, 429 with Retry-After, 500,
- * non-JSON answers and an unreachable server. Hermetic: loopback only.
+ * non-JSON answers and an unreachable server. The admin fixtures (P4.4) were recorded the
+ * same way: alice, bob and carol registered, root created with create-admin, then alice
+ * banned and unbanned, bob signed out everywhere and carol deleted. Hermetic: loopback only.
  */
 class RemoteBackendContractTest {
 
@@ -434,5 +441,195 @@ class RemoteBackendContractTest {
         Map<String, Object> body = json(StubServer.load("source-get-200").body());
         WaterSourceReport report = RemoteBackend.sourceReport(body);
         assertEquals(Instant.parse((String) body.get("reportedAt")), report.getReportedAt());
+    }
+
+    // Administration (recorded from the admin API)
+
+    private static final String ALICE_ID = "cf6d000b-c2df-4bca-9796-0c735b7ab002";
+    private static final String BOB_ID = "abb36a0b-450b-48b3-8bbd-de412f8fa161";
+    private static final String CAROL_ID = "bb2db985-5678-4c5e-8da0-0bea1bb26ffd";
+    private static final String ROOT_ID = "afb4ae12-2a26-4d7b-8909-bc41e6d7847d";
+    private static final String ADMIN_TOKEN = "recorded-test-token-not-a-secret-login-admin";
+
+    /** An administrator signed in on a backend with pages of two (as recorded). */
+    private Account signInAdmin() {
+        backend = new RemoteBackend(new ServerConnection(ServerConfig.parse(stub.url()), ServerConnection.newClient(),
+                events, "test-agent"), NEW_YORK, RemoteBackend.MAX_ITEMS, 2);
+        stub.on("POST", "auth/login", "login-200-admin");
+        Account root = backend.auth().signIn("root", "AdminPass42".toCharArray()).account();
+        assertEquals(AccountType.Admin, root.getType());
+        return root;
+    }
+
+    /** Lists both recorded pages, so the client knows every account's id. */
+    private void listAll(Account root) {
+        stub.on("GET", "admin/accounts?limit=2", "admin-accounts-first");
+        stub.on("GET", "admin/accounts?limit=2&after=bob", "admin-accounts-last");
+        backend.admin().accounts(root, null);
+        backend.admin().accounts(root, "bob");
+    }
+
+    @Test
+    void administratorsListAccountsPageByPage() {
+        Account root = signInAdmin();
+        stub.on("GET", "admin/accounts?limit=2", "admin-accounts-first");
+        AdminClient.AccountPage first = backend.admin().accounts(root, null);
+        assertEquals("/api/v1/admin/accounts?limit=2", stub.last().pathAndQuery());
+        assertEquals("Bearer " + ADMIN_TOKEN, stub.last().header("authorization"));
+        assertEquals(List.of(new AccountSummary("alice", AccountType.Worker, "Alice", "Smith", "alice@example.org",
+                false), new AccountSummary("bob", AccountType.User, "Bob", "Smith", "bob@example.org", false)),
+                first.items());
+        assertEquals("bob", first.nextAfter());
+
+        stub.on("GET", "admin/accounts?limit=2&after=bob", "admin-accounts-last");
+        AdminClient.AccountPage last = backend.admin().accounts(root, first.nextAfter());
+        assertEquals("/api/v1/admin/accounts?limit=2&after=bob", stub.last().pathAndQuery());
+        assertEquals(List.of("carol", "root"), last.items().stream().map(AccountSummary::id).toList());
+        assertNull(last.nextAfter(), "the last page");
+
+        RemoteBackend usual = backendFor(stub.url());
+        usual.connection().startSession(ADMIN_TOKEN);
+        stub.on("GET", "admin/accounts?limit=100", "admin-accounts-first");
+        usual.admin().accounts(root, null);
+        assertEquals("/api/v1/admin/accounts?limit=100", stub.last().pathAndQuery(), "pages of 100 in the app");
+        assertTrue(ended.isEmpty());
+    }
+
+    @Test
+    void banUnbanDeleteAndSignOutGoToTheListedAccountsIds() {
+        Account root = signInAdmin();
+        listAll(root);
+        assertTrue(backend.admin().canSignOutEverywhere());
+
+        stub.on("POST", "admin/accounts/" + ALICE_ID + "/ban", "admin-ban-200");
+        AccountSummary banned = backend.admin().setBanned(root, "ALICE", true);
+        assertEquals("POST", stub.last().method());
+        assertEquals("/api/v1/admin/accounts/" + ALICE_ID + "/ban", stub.last().pathAndQuery());
+        assertTrue(banned.banned());
+        assertEquals("alice", banned.id());
+
+        stub.on("POST", "admin/accounts/" + ALICE_ID + "/unban", "admin-unban-200");
+        assertFalse(backend.admin().setBanned(root, "alice", false).banned());
+
+        stub.on("POST", "admin/accounts/" + BOB_ID + "/sessions/revoke", "admin-revoke-200");
+        assertEquals(2, backend.admin().signOutEverywhere(root, "bob"));
+        assertEquals("/api/v1/admin/accounts/" + BOB_ID + "/sessions/revoke", stub.last().pathAndQuery());
+
+        stub.on("DELETE", "admin/accounts/" + CAROL_ID, "admin-delete-204");
+        backend.admin().delete(root, "carol");
+        assertEquals("DELETE", stub.last().method());
+        int before = stub.requests().size();
+        assertEquals(AccountService.MSG_NO_SUCH_ACCOUNT, assertThrows(IllegalArgumentException.class,
+                () -> backend.admin().setBanned(root, "carol", true)).getMessage(), "a deleted account is forgotten");
+        assertEquals(before, stub.requests().size(), "no request for an account never listed");
+        assertTrue(ended.isEmpty());
+    }
+
+    @Test
+    void adminRefusalsBecomeMessagesForTheUser() {
+        Account root = signInAdmin();
+        listAll(root);
+        stub.on("POST", "admin/accounts/" + ALICE_ID + "/ban", "admin-ban-409");
+        assertEquals("This account is already banned", assertThrows(IllegalArgumentException.class,
+                () -> backend.admin().setBanned(root, "alice", true)).getMessage());
+        stub.on("POST", "admin/accounts/" + ALICE_ID + "/unban", "admin-unban-409");
+        assertEquals("This account is not banned", assertThrows(IllegalArgumentException.class,
+                () -> backend.admin().setBanned(root, "alice", false)).getMessage());
+        stub.on("POST", "admin/accounts/" + ROOT_ID + "/ban", "admin-ban-409-self");
+        assertEquals(AccountService.MSG_CANNOT_BAN_SELF, assertThrows(IllegalArgumentException.class,
+                () -> backend.admin().setBanned(root, "root", true)).getMessage());
+        // Deleted by another administrator meanwhile: 404.
+        stub.on("DELETE", "admin/accounts/" + CAROL_ID, "admin-delete-404");
+        assertEquals(AccountService.MSG_NO_SUCH_ACCOUNT, assertThrows(IllegalArgumentException.class,
+                () -> backend.admin().delete(root, "carol")).getMessage());
+        stub.on("POST", "admin/accounts/" + CAROL_ID + "/ban", "admin-ban-404");
+        assertEquals(AccountService.MSG_NO_SUCH_ACCOUNT, assertThrows(IllegalArgumentException.class,
+                () -> backend.admin().setBanned(root, "carol", true)).getMessage());
+        stub.on("GET", "admin/accounts?limit=2&after=x", "admin-accounts-400");
+        assertThrows(IllegalArgumentException.class, () -> backend.admin().accounts(root, "x"));
+        stub.on("GET", "admin/accounts?limit=2", "admin-accounts-403");
+        assertEquals(model.Permission.MANAGE_USERS, assertThrows(PermissionDeniedException.class,
+                () -> backend.admin().accounts(root, null)).getPermission());
+        stub.on("GET", "admin/security-log?limit=2", "admin-log-403");
+        assertThrows(PermissionDeniedException.class, () -> backend.securityLog().newestFirst(root, null));
+        stub.on("POST", "admin/accounts/" + BOB_ID + "/sessions/revoke", "server-500");
+        assertTrue(assertThrows(DataAccessException.class, () -> backend.admin().signOutEverywhere(root, "bob"))
+                .getMessage().contains("error 500"));
+        assertTrue(ended.isEmpty(), "refusals do not end the session");
+        assertTrue(backend.connection().hasSession());
+    }
+
+    @Test
+    void theSecurityLogIsPagedNewestFirst() {
+        Account root = signInAdmin();
+        stub.on("GET", "admin/security-log?limit=2", "admin-log-first");
+        SecurityLogClient.LogPage newest = backend.securityLog().newestFirst(root, null);
+        assertEquals("/api/v1/admin/security-log?limit=2", stub.last().pathAndQuery());
+        assertEquals(List.of(11L, 10L, 9L), newest.items().stream().map(LogEntry::sequence).toList());
+        LogEntry revoked = newest.items().get(1);
+        assertEquals("SESSION_REVOKED", revoked.type());
+        assertTrue(revoked.coreType().isEmpty(), "a server event type");
+        assertEquals("Signed out everywhere", revoked.label());
+        assertEquals("root", revoked.actor());
+        assertEquals("bob", revoked.subject());
+        assertEquals("127.0.0.1", revoked.address());
+        assertEquals("2 sessions signed out", revoked.detail());
+        assertEquals(Instant.parse("2026-12-12T14:34:32.978Z"), newest.items().get(0).occurredAt());
+        assertEquals(9L, newest.nextBefore());
+
+        stub.on("GET", "admin/security-log?limit=2&before=9", "admin-log-older");
+        SecurityLogClient.LogPage older = backend.securityLog().newestFirst(root, newest.nextBefore());
+        assertEquals("/api/v1/admin/security-log?limit=2&before=9", stub.last().pathAndQuery());
+        assertEquals(List.of(8L, 7L, 6L), older.items().stream().map(LogEntry::sequence).toList());
+        assertEquals("Permission denied", older.items().get(1).label());
+        assertEquals("", older.items().get(1).subject(), "a null subject is empty");
+
+        // A server whose next page does not go back is not trusted.
+        stub.on("GET", "admin/security-log?limit=2&before=5", "admin-log-older");
+        assertThrows(ServerUnavailableException.class, () -> backend.securityLog().newestFirst(root, 5L));
+    }
+
+    @Test
+    void anAccountSignedOutEverywhereIsSentBackToSignIn() {
+        Account bob = signIn();
+        stub.on("GET", "source-reports/1", "me-401-signed-out");
+        SessionEndedException e = assertThrows(SessionEndedException.class, () -> backend.sourceReports().find(bob, 1));
+        assertEquals("You were signed out. Please sign in again.", e.getMessage());
+        assertEquals(List.of(e.getMessage()), ended);
+        assertFalse(backend.connection().hasSession());
+    }
+
+    @Test
+    void aLateRefusalOfAnEarlierSessionLeavesTheNewSessionAlone() throws Exception {
+        Account max = signIn();
+        java.util.concurrent.CountDownLatch release = stub.hold("GET", "source-reports/1", "me-401-banned");
+        java.util.concurrent.CompletableFuture<Throwable> earlier = java.util.concurrent.CompletableFuture.supplyAsync(
+                () -> assertThrows(SessionEndedException.class, () -> backend.sourceReports().find(max, 1)));
+        long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (stub.requests().stream().noneMatch(r -> r.pathAndQuery().equals("/api/v1/source-reports/1"))
+                && System.nanoTime() < until) {
+            Thread.onSpinWait();
+        }
+        // Signed in again (a new token) while the old session's request is still on its way.
+        backend.connection().startSession("recorded-test-token-not-a-secret-newer");
+        release.countDown();
+        earlier.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(backend.connection().hasSession(), "the newer session stays");
+        assertTrue(ended.isEmpty(), "the app is not sent back to sign-in");
+
+        // The newer session's own refusal still ends it.
+        stub.on("GET", "source-reports/2", "me-401-banned");
+        assertThrows(SessionEndedException.class, () -> backend.sourceReports().find(max, 2));
+        assertFalse(backend.connection().hasSession());
+        assertEquals(List.of(LoginResult.MSG_BANNED), ended);
+    }
+
+    @Test
+    void endingASessionOnlyForgetsTheTokenThatWasRefused() {
+        ServerConnection connection = backend.connection();
+        connection.startSession("recorded-test-token-not-a-secret-a");
+        assertFalse(connection.endSessionIf("recorded-test-token-not-a-secret-b"));
+        assertFalse(connection.endSessionIf(null));
+        assertTrue(connection.hasSession());
     }
 }

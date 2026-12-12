@@ -8,6 +8,7 @@ import model.PurityMetric;
 import model.WaterPurityCondition;
 import model.WaterSourceCondition;
 import model.WaterSourceType;
+import model.service.AccountService;
 import model.security.PasswordHasher;
 import model.service.LoginResult;
 import model.service.PermissionDeniedException;
@@ -19,6 +20,7 @@ import java.time.ZoneOffset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,5 +70,48 @@ class LocalBackendTest {
         assertThrows(PermissionDeniedException.class, () -> backend.purityReports().list(user));
         assertThrows(PermissionDeniedException.class, () -> backend.purityReports().submit(user,
                 new GeoPoint(1, 2), WaterPurityCondition.Safe, 3, 4));
+    }
+
+    @Test
+    void administrationIsOnePageOfTheCoresAccountsAndLog() {
+        Account root = context.getAuthService().createFirstAdministrator("root", "Root", "Admin", "r@example.com",
+                "r@example.com", "abc123".toCharArray(), "abc123".toCharArray());
+        Account ulla = backend.auth().register("ulla", AccountType.User, "Ulla", "Berg", "u@example.com",
+                "u@example.com", "abc123".toCharArray(), "abc123".toCharArray());
+
+        AdminClient.AccountPage page = backend.admin().accounts(root, null);
+        assertEquals(context.getAccountService().listAccounts(root), page.items());
+        assertNull(page.nextAfter(), "one page: Load more never shows");
+        assertTrue(backend.admin().accounts(root, "ulla").items().isEmpty());
+
+        assertTrue(backend.admin().setBanned(root, "ULLA", true).banned());
+        assertFalse(backend.admin().setBanned(root, "ulla", false).banned());
+        assertEquals(AccountService.MSG_CANNOT_BAN_SELF,
+                assertThrows(IllegalArgumentException.class, () -> backend.admin().setBanned(root, "root", true))
+                        .getMessage());
+        assertThrows(PermissionDeniedException.class, () -> backend.admin().accounts(ulla, null));
+        assertFalse(backend.admin().canSignOutEverywhere(), "no sessions to end on this computer");
+        assertThrows(UnsupportedOperationException.class, () -> backend.admin().signOutEverywhere(root, "ulla"));
+        backend.admin().delete(root, "ulla");
+        assertEquals(1, backend.admin().accounts(root, null).items().size());
+
+        SecurityLogClient.LogPage log = backend.securityLog().newestFirst(root, null);
+        assertNull(log.nextBefore());
+        assertEquals("ACCOUNT_DELETED", log.items().get(0).type());
+        assertEquals("Account deleted", log.items().get(0).label());
+        assertEquals(context.getSecurityLog().recentEvents(root).stream().map(LogEntry::of).toList(), log.items());
+        assertTrue(backend.securityLog().newestFirst(root, 5L).items().isEmpty());
+        assertThrows(PermissionDeniedException.class, () -> backend.securityLog().newestFirst(ulla, null));
+    }
+
+    @Test
+    void serverEventTypesGetReadableLabels() {
+        java.time.Instant now = java.time.Instant.now();
+        assertEquals("Signed out everywhere", new LogEntry(1, now, "SESSION_REVOKED", "root", "bob", "", "").label());
+        assertEquals("Password changed", new LogEntry(1, now, "PASSWORD_CHANGED", null, null, null, null).label());
+        assertEquals("Something new", new LogEntry(1, now, "SOMETHING_NEW", "", "", "", "").label());
+        assertTrue(new LogEntry(1, now, "RATE_LIMITED", "", "", "", "").coreType().isEmpty());
+        assertEquals(model.security.SecurityEventType.LOGIN_SUCCESS,
+                new LogEntry(1, now, "LOGIN_SUCCESS", "", "", "", "").coreType().orElseThrow());
     }
 }

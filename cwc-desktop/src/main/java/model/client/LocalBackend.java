@@ -2,6 +2,7 @@ package model.client;
 
 import fxapp.AppContext;
 import model.Account;
+import model.AccountSummary;
 import model.AccountType;
 import model.GeoPoint;
 import model.PurityHistory;
@@ -11,6 +12,8 @@ import model.WaterPurityReport;
 import model.WaterSourceCondition;
 import model.WaterSourceReport;
 import model.WaterSourceType;
+import model.Validation;
+import model.service.AccountService;
 import model.service.LoginResult;
 
 import java.time.Instant;
@@ -156,6 +159,61 @@ public final class LocalBackend implements Backend {
             public ZoneId zone() {
                 return context.getPurityReportService().getZone();
             }
+        };
+    }
+
+    /**
+     * The local account list and log are small: each is one page, so "Load more" never shows.
+     */
+    @Override
+    public AdminClient admin() {
+        return new AdminClient() {
+            @Override
+            public AccountPage accounts(Account viewer, String after) {
+                if (after != null) {
+                    return new AccountPage(List.of(), null);
+                }
+                return new AccountPage(service().listAccounts(viewer), null);
+            }
+
+            @Override
+            public AccountSummary setBanned(Account actor, String id, boolean banned) {
+                service().setBanned(actor, id, banned);
+                String key = Validation.idKey(id);
+                return service().listAccounts(actor).stream()
+                        .filter(a -> Validation.idKey(a.id()).equals(key)).findFirst()
+                        .orElseThrow(() -> new IllegalArgumentException(AccountService.MSG_NO_SUCH_ACCOUNT));
+            }
+
+            @Override
+            public void delete(Account actor, String id) {
+                service().deleteAccount(actor, id);
+            }
+
+            @Override
+            public boolean canSignOutEverywhere() {
+                return false;
+            }
+
+            @Override
+            public int signOutEverywhere(Account actor, String id) {
+                throw new UnsupportedOperationException("There are no sessions to end in this mode");
+            }
+
+            private AccountService service() {
+                return context.getAccountService();
+            }
+        };
+    }
+
+    @Override
+    public SecurityLogClient securityLog() {
+        return (viewer, before) -> {
+            if (before != null) {
+                return new SecurityLogClient.LogPage(List.of(), null);
+            }
+            return new SecurityLogClient.LogPage(context.getSecurityLog().recentEvents(viewer).stream()
+                    .map(LogEntry::of).toList(), null);
         };
     }
 
