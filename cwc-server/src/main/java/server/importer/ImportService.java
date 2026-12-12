@@ -38,7 +38,8 @@ import java.util.UUID;
  * get new server numbers, keep their time, place and values, and go to the server account
  * their reporter became; reports of a skipped or rejected account are held back with it, and
  * reports whose reporter has no account in the file (deleted on the desktop) are imported
- * without an account under the reporter's name. A report identical to one already on the
+ * without an account under the reporter's name, unless that name belongs to a server account:
+ * then they are held back ({@code skip}) or get a free {@code name-N} (the other modes). A report identical to one already on the
  * server (same reporter name, time to the millisecond, place and values) is skipped, so
  * {@code --force} does not duplicate reports that are already there. One
  * {@link ServerEventType#IMPORTED} event and one {@code imports} row record the import.
@@ -92,9 +93,10 @@ public class ImportService {
                 }
                 report.earlierImports(earlier.size(), last);
             }
-            Map<String, Object> reporters = importAccounts(file, options, report, now);
-            importSourceReports(file, reporters, report.sourceReports());
-            importPurityReports(file, reporters, report.purityReports());
+            Run run = new Run(options, report);
+            importAccounts(file, run, now);
+            importSourceReports(file, run, report.sourceReports());
+            importPurityReports(file, run, report.purityReports());
             log.recordByTool(ServerEventType.IMPORTED, ACTOR, "sha256:" + sha256, report.eventDetail());
             store.recordImport(new ImportStore.ImportRecord(sha256, fileName, now, options.describe(), options.force(),
                     report.summaryJson()));
@@ -111,12 +113,32 @@ public class ImportService {
     private record Target(UUID id, String username) {
     }
 
-    /**
-     * @return for each username key of the file: its {@link Target}, or the reason (a String)
-     *         why its reports are held back
-     */
-    private Map<String, Object> importAccounts(DesktopDatabase file, ImportOptions options, ImportReport report,
-                                               Instant now) {
+    /** The state of one import run. */
+    private static final class Run {
+        final ImportOptions options;
+        final ImportReport report;
+        /**
+         * Username keys a rename must not take: the file's accounts, the reporters without an
+         * account in the file, and the names given to such reporters.
+         */
+        final Set<String> reserved = new HashSet<>();
+        /**
+         * For each username key of the file: its {@link Target}, or the reason (a String) why its
+         * reports are held back. Reporters without an account get an entry when first met: a
+         * {@link Reporter} without an id, or a String.
+         */
+        final Map<String, Object> reporters = new HashMap<>();
+
+        Run(ImportOptions options, ImportReport report) {
+            this.options = options;
+            this.report = report;
+        }
+    }
+
+    private void importAccounts(DesktopDatabase file, Run run, Instant now) {
+        ImportOptions options = run.options;
+        ImportReport report = run.report;
+        Map<String, Object> reporters = run.reporters;
         Set<String> fileKeys = new HashSet<>();
         Set<String> repeated = new HashSet<>();
         file.accounts(row -> {
@@ -126,7 +148,18 @@ public class ImportService {
                 repeated.add(key);
             }
         });
-        Map<String, Object> reporters = new HashMap<>();
+        run.reserved.addAll(fileKeys);
+        // Reporters without an account in the file (deleted on the desktop): no rename may take their names.
+        file.sourceReports(row -> {
+            if (row instanceof DesktopRow.Valid<WaterSourceReport> valid) {
+                run.reserved.add(Validation.idKey(valid.value().getReporter()));
+            }
+        });
+        file.purityReports(row -> {
+            if (row instanceof DesktopRow.Valid<WaterPurityReport> valid) {
+                run.reserved.add(Validation.idKey(valid.value().getReporter()));
+            }
+        });
         file.accounts(row -> {
             if (row instanceof DesktopRow.Invalid<DesktopAccount> invalid) {
                 report.accountRejected(invalid.what(), invalid.reason());
@@ -141,13 +174,12 @@ public class ImportService {
                         "the username appears more than once in the file");
                 reporters.put(account.key(), "rejected");
             } else {
-                reporters.put(account.key(), importAccount(account, options, fileKeys, report, now));
+                reporters.put(account.key(), importAccount(account, options, run.reserved, report, now));
             }
         });
-        return reporters;
     }
 
-    private Object importAccount(DesktopAccount account, ImportOptions options, Set<String> fileKeys,
+    private Object importAccount(DesktopAccount account, ImportOptions options, Set<String> reserved,
                                  ImportReport report, Instant now) {
         if (account.type() == AccountType.Admin && !options.includeAdmins()) {
             report.accountSkipped(account.username(),
@@ -178,7 +210,7 @@ public class ImportService {
                 // below
             }
         }
-        String newName = freeUsername(account.username(), fileKeys);
+        String newName = freeUsername(account.username(), reserved);
         if (newName == null) {
             report.accountRejected(ImportText.show(account.username()),
                     "the username is taken and no free name-N was found");
@@ -190,11 +222,12 @@ public class ImportService {
     }
 
     /**
-     * @return the first {@code username-N} (N from 2) that is free on the server and is not
-     *         the username of another account in the file, cut to fit 200 characters; null if
-     *         none of {@value #MAX_RENAME_ATTEMPTS} candidates is free
+     * @return the first {@code username-N} (N from 2) that is free on the server and not
+     *         reserved (another account or reporter in the file, or a name given earlier in this
+     *         import), cut to fit 200 characters; null if none of {@value #MAX_RENAME_ATTEMPTS}
+     *         candidates is free
      */
-    private String freeUsername(String username, Set<String> fileKeys) {
+    private String freeUsername(String username, Set<String> reserved) {
         for (int n = 2; n < MAX_RENAME_ATTEMPTS + 2; n++) {
             String suffix = "-" + n;
             String stem = username;
@@ -208,7 +241,7 @@ public class ImportService {
             }
             String candidate = stem + suffix;
             String key = Validation.idKey(candidate);
-            if (Validation.isValidNewId(candidate) && !fileKeys.contains(key) && store.findAccount(key).isEmpty()) {
+            if (Validation.isValidNewId(candidate) && !reserved.contains(key) && store.findAccount(key).isEmpty()) {
                 return candidate;
             }
         }
@@ -229,28 +262,58 @@ public class ImportService {
      * @return the reporter on the server, or null if the report is held back (counted) or
      *         rejected (reported)
      */
-    private static Reporter reporterOf(String desktopReporter, Map<String, Object> reporters,
-                                       ImportReport.Reports counters, String what) {
-        Object target = reporters.get(Validation.idKey(desktopReporter));
+    private Reporter reporterOf(String desktopReporter, Run run, ImportReport.Reports counters, String what) {
+        String key = Validation.idKey(desktopReporter);
+        Object target = run.reporters.get(key);
+        if (target == null) {
+            // No account in the file: deleted on the desktop. Kept without an account if the name
+            // would be accepted for a new account (no invisible characters).
+            if (!Validation.isValidNewId(desktopReporter)) {
+                counters.rejected(what, "reporter " + ImportText.show(desktopReporter)
+                        + " has no account in the file and " + Validation.MSG_INVISIBLE_ID.toLowerCase(Locale.ROOT));
+                return null;
+            }
+            target = reporterWithoutAccount(desktopReporter, key, run);
+            run.reporters.put(key, target);
+        }
         if (target instanceof Target account) {
             return new Reporter(account.id(), account.username());
         }
-        if (target != null) {
-            counters.holdBack();
-            return null;
+        if (target instanceof Reporter reporter) {
+            return reporter;
         }
-        // No account in the file: deleted on the desktop. Kept under its name, without an account,
-        // if the name would be accepted for a new account (no invisible characters).
-        if (!Validation.isValidNewId(desktopReporter)) {
-            counters.rejected(what, "reporter " + ImportText.show(desktopReporter)
-                    + " has no account in the file and " + Validation.MSG_INVISIBLE_ID.toLowerCase(Locale.ROOT));
-            return null;
-        }
-        return new Reporter(null, desktopReporter);
+        counters.holdBack();
+        return null;
     }
 
-    private void importSourceReports(DesktopDatabase file, Map<String, Object> reporters,
-                                     ImportReport.Reports counters) {
+    /**
+     * A reporter with no account in the file keeps its name unless the name (ignoring case)
+     * belongs to a server account: then its reports must not appear under that account's name.
+     * With {@code skip} they are held back; otherwise the name becomes a free {@code name-N},
+     * still without an account (there is no e-mail address to merge by).
+     *
+     * @return a {@link Reporter} without an id, or the reason (a String) to hold the reports back
+     */
+    private Object reporterWithoutAccount(String name, String key, Run run) {
+        if (store.findAccount(key).isEmpty()) {
+            return new Reporter(null, name);
+        }
+        if (run.options.onConflict() == ConflictMode.SKIP) {
+            run.report.reporterHeldBack(name, "no account in the file, and the name belongs to a server account");
+            return HELD_SKIPPED;
+        }
+        String newName = freeUsername(name, run.reserved);
+        if (newName == null) {
+            run.report.reporterHeldBack(name, "no account in the file, the name belongs to a server account and "
+                    + "no free name-N was found");
+            return HELD_SKIPPED;
+        }
+        run.reserved.add(Validation.idKey(newName));
+        run.report.reporterRenamed(name, newName);
+        return new Reporter(null, newName);
+    }
+
+    private void importSourceReports(DesktopDatabase file, Run run, ImportReport.Reports counters) {
         int[] next = {store.nextSourceReportNumber()};
         file.sourceReports(row -> {
             if (row instanceof DesktopRow.Invalid<WaterSourceReport> invalid) {
@@ -260,7 +323,7 @@ public class ImportService {
             {
                 {
                     WaterSourceReport old = ((DesktopRow.Valid<WaterSourceReport>) row).value();
-                    Reporter reporter = reporterOf(old.getReporter(), reporters, counters,
+                    Reporter reporter = reporterOf(old.getReporter(), run, counters,
                             "source report " + old.getReportNumber());
                     if (reporter == null) {
                         return;
@@ -279,8 +342,7 @@ public class ImportService {
         });
     }
 
-    private void importPurityReports(DesktopDatabase file, Map<String, Object> reporters,
-                                     ImportReport.Reports counters) {
+    private void importPurityReports(DesktopDatabase file, Run run, ImportReport.Reports counters) {
         int[] next = {store.nextPurityReportNumber()};
         file.purityReports(row -> {
             if (row instanceof DesktopRow.Invalid<WaterPurityReport> invalid) {
@@ -290,7 +352,7 @@ public class ImportService {
             {
                 {
                     WaterPurityReport old = ((DesktopRow.Valid<WaterPurityReport>) row).value();
-                    Reporter reporter = reporterOf(old.getReporter(), reporters, counters,
+                    Reporter reporter = reporterOf(old.getReporter(), run, counters,
                             "purity report " + old.getReportNumber());
                     if (reporter == null) {
                         return;

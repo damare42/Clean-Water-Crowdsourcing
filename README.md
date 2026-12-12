@@ -394,7 +394,7 @@ Then run it again without `--dry-run`. The options:
 |---|---|
 | `--dry-run` | Do all the work, print the report (marked "DRY RUN"), then roll everything back: nothing is written, not even the security log |
 | `--on-conflict=skip` | (default) A desktop account whose username is taken on the server (ignoring case) is left out, **with its reports** (so they are never attributed to someone else) |
-| `--on-conflict=rename` | It is imported under the first free `name-2`, `name-3`, … (free on the server and not used by another account in the file); the report lists old → new |
+| `--on-conflict=rename` | It is imported under the first free `name-2`, `name-3`, … (free on the server and not the name of another account or reporter in the file); the report lists old → new |
 | `--on-conflict=merge-by-email` | If the server account has the same e-mail address (ignoring case and surrounding spaces), the desktop account's reports go to it and the server account stays as it is (password, role, profile, ban); otherwise as `rename`. E-mail addresses are not verified on either side, so this trusts the file: only merge a file you trust |
 | `--include-admins` | Import administrator accounts as administrators; without it they are skipped (with a line in the report) |
 | `--force` | Import a file that was imported before (same SHA-256); see below |
@@ -409,7 +409,9 @@ What is imported:
 - **Reports** get new server numbers (printed as old → new ranges) and keep their time, place,
   condition and PPM values. They go to the server account their reporter became. Reports whose
   reporter was deleted on the desktop are imported without an account, under the reporter's
-  name. A report identical to one already on the server (same reporter name, time to the
+  name, unless that name (ignoring case) belongs to a server account: then, so that they never
+  appear under someone else's name, `skip` holds them back and the other modes give the reporter
+  a free `name-N` (listed in the report). A report identical to one already on the server (same reporter name, time to the
   millisecond, place and values) is skipped.
 - **Nothing half-done:** the whole import is one transaction. If anything fails, nothing is
   written. Report filing on the server waits while an import runs.

@@ -182,6 +182,50 @@ class ImportServiceTest {
     }
 
     @Test
+    void reportsWithoutAnAccountNeverShowUnderAServerAccountsName() {
+        // erin was deleted on the desktop; the server has an Erin of its own.
+        UUID serverErin = store.existing("Erin", "erin@elsewhere.example.org");
+        ImportReport skipped = run(seededFile(), ConflictMode.SKIP, false, false);
+        assertEquals(1, skipped.reportersHeldBack());
+        assertEquals(1, skipped.sourceReports().heldBack());
+        assertTrue(store.sourceReports().stream().noneMatch(r -> r.getReporter().equalsIgnoreCase("erin")));
+        assertTrue(String.join("\n", skipped.lines()).contains(
+                "held back: erin: no account in the file, and the name belongs to a server account"), skipped.lines()::toString);
+        assertFalse(store.sourceReporters().contains(serverErin));
+
+        setUp();
+        store.existing("Erin", "erin@elsewhere.example.org");
+        ImportReport renamed = run(seededFile(), ConflictMode.MERGE_BY_EMAIL, false, false);
+        assertEquals(1, renamed.reportersRenamed());
+        WaterSourceReport erins = store.sourceReports().get(3);
+        assertEquals("erin-2", erins.getReporter());
+        assertNull(store.sourceReporters().get(3), "still without an account");
+        assertTrue(String.join("\n", renamed.lines()).contains("renamed: erin -> erin-2 (no account in the file"),
+                renamed.lines()::toString);
+    }
+
+    @Test
+    void renameNeverTakesTheNameOfAReporterWithoutAnAccount() {
+        Path file = dir.resolve("orphans.db");
+        DesktopFixture.unconstrained(file);
+        long at = DesktopFixture.START.toEpochMilli();
+        DesktopFixture.sql(file, DesktopFixture.accountRow("alice", "User"),
+                "INSERT INTO water_source_reports VALUES (1, 'alice-3', " + at + ", 1, 2, 'Lake', 'Clear')",
+                "INSERT INTO water_source_reports VALUES (2, 'admin', " + at + ", 1, 2, 'Lake', 'Clear')",
+                "INSERT INTO water_source_reports VALUES (3, 'alice', " + at + ", 1, 2, 'Lake', 'Clear')");
+        store.existing("ALICE", "a@example.org");
+        store.existing("alice-2", "b@example.org");
+        UUID admin = store.existing("Admin", "admin@example.org");
+        ImportReport report = run(file, ConflictMode.RENAME, false, false);
+        assertNotNull(account("alice-4"), "alice-3 is the name of a reporter in the file");
+        assertNull(account("alice-3"));
+        assertEquals(List.of("alice-3", "admin-2", "alice-4"),
+                store.sourceReports().stream().map(WaterSourceReport::getReporter).toList());
+        assertFalse(store.sourceReporters().contains(admin));
+        assertEquals(1, report.reportersRenamed());
+    }
+
+    @Test
     void includeAdminsImportsAdministrators() {
         ImportReport report = run(seededFile(), ConflictMode.SKIP, false, true);
         assertEquals(5, report.accountsImported());

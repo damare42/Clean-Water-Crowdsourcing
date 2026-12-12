@@ -254,6 +254,39 @@ class ImportSqliteIT {
     }
 
     @Test
+    void withSkipReportsWithoutAnAccountAreHeldBackIfTheirNameIsTaken(CapturedOutput output) {
+        // erin was deleted on the desktop; the server has an ERIN of its own.
+        register("ERIN", "erin@elsewhere.example.org", "serverpass1");
+        assertEquals(ImportSqliteCommand.EXIT_IMPORTED, run());
+        assertTrue(output.getOut().contains("held back: erin: no account in the file, and the name belongs to a"
+                + " server account"), output::getOut);
+        assertEquals(0, db().sql("select count(*) from source_reports where lower(reporter_name) = 'erin'"
+                + " or reporter_id = :id").param("id", accountId("ERIN")).query(Integer.class).single());
+        assertEquals(DesktopFixture.SOURCE_REPORTS - 1, count("source_reports"));
+    }
+
+    @Test
+    void withRenameReportsWithoutAnAccountGetAFreeNameAndKeepTheirs(CapturedOutput output) {
+        // A report by "alice-3", who has no account in the file: alice must not be renamed to alice-3.
+        DesktopFixture.sql(desktopDb, "INSERT INTO water_source_reports VALUES (6, 'alice-3', "
+                + DesktopFixture.START.toEpochMilli() + ", 1.0, 2.0, 'Lake', 'Clear')");
+        register("Alice", "someone@example.org", "serverpass1");
+        register("alice-2", "other@example.org", "serverpass2");
+        register("Erin", "erin@elsewhere.example.org", "serverpass3");
+        assertEquals(ImportSqliteCommand.EXIT_IMPORTED, run("--on-conflict=rename"));
+        String out = output.getOut();
+        assertTrue(out.contains("renamed: alice -> alice-4"), out);
+        assertTrue(out.contains("renamed: erin -> erin-2 (no account in the file"), out);
+        assertEquals(List.of("alice-3"), db().sql("select reporter_name from source_reports where reporter_id is null"
+                + " and reporter_name like 'alice%'").query(String.class).list());
+        assertEquals(List.of("erin-2"), db().sql("select reporter_name from source_reports where reporter_id is null"
+                + " and reporter_name like 'erin%'").query(String.class).list());
+        assertEquals(0, db().sql("select count(*) from source_reports where reporter_name = 'Erin'"
+                + " or reporter_id = :id").param("id", accountId("Erin")).query(Integer.class).single());
+        assertEquals(200, login("alice-4", DesktopFixture.PASSWORD_ALICE).status());
+    }
+
+    @Test
     void includeAdminsImportsTheAdministrator() {
         assertEquals(ImportSqliteCommand.EXIT_IMPORTED, run("--include-admins"));
         assertEquals("Admin", login("root", DesktopFixture.PASSWORD_ROOT).json()

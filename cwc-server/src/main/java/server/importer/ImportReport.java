@@ -31,6 +31,8 @@ public final class ImportReport {
     private final Listing merged = new Listing();
     private final Listing skipped = new Listing();
     private final Listing rejected = new Listing();
+    private final Listing reportersRenamed = new Listing();
+    private final Listing reportersHeldBack = new Listing();
     private final Reports sourceReports = new Reports("Water source reports");
     private final Reports purityReports = new Reports("Water purity reports");
 
@@ -66,6 +68,15 @@ public final class ImportReport {
 
     void accountRejected(String what, String reason) {
         rejected.add(what + ": " + reason);
+    }
+
+    void reporterRenamed(String from, String to) {
+        reportersRenamed.add(ImportText.show(from) + " -> " + ImportText.show(to)
+                + " (no account in the file, and the name belongs to a server account)");
+    }
+
+    void reporterHeldBack(String name, String reason) {
+        reportersHeldBack.add(ImportText.show(name) + ": " + reason);
     }
 
     /**
@@ -105,6 +116,22 @@ public final class ImportReport {
     }
 
     /**
+     * @return reporters without an account in the file whose name was taken on the server and
+     *         who got a free name-N
+     */
+    public int reportersRenamed() {
+        return reportersRenamed.count;
+    }
+
+    /**
+     * @return reporters without an account in the file whose name was taken on the server and
+     *         whose reports were held back
+     */
+    public int reportersHeldBack() {
+        return reportersHeldBack.count;
+    }
+
+    /**
      * @return true if any account or report row was refused as invalid
      */
     public boolean hasRejections() {
@@ -129,6 +156,12 @@ public final class ImportReport {
         merged.appendTo(lines, "merged into");
         skipped.appendTo(lines, "skipped");
         rejected.appendTo(lines, "rejected");
+        if (reportersRenamed.count + reportersHeldBack.count > 0) {
+            lines.add("Reporters without an account in the file whose name is taken on the server: "
+                    + reportersRenamed.count + " renamed, " + reportersHeldBack.count + " held back");
+            reportersRenamed.appendTo(lines, "renamed");
+            reportersHeldBack.appendTo(lines, "held back");
+        }
         sourceReports.appendTo(lines);
         purityReports.appendTo(lines);
         return lines;
@@ -141,7 +174,9 @@ public final class ImportReport {
         return "{\"schemaVersion\":" + schemaVersion
                 + ",\"accounts\":{\"imported\":" + accountsImported + ",\"renamed\":" + renamed.count
                 + ",\"merged\":" + merged.count + ",\"skipped\":" + skipped.count + ",\"rejected\":" + rejected.count
-                + "},\"sourceReports\":" + sourceReports.json() + ",\"purityReports\":" + purityReports.json() + "}";
+                + "},\"reportersWithoutAccount\":{\"renamed\":" + reportersRenamed.count + ",\"heldBack\":"
+                + reportersHeldBack.count + "},\"sourceReports\":" + sourceReports.json()
+                + ",\"purityReports\":" + purityReports.json() + "}";
     }
 
     /**

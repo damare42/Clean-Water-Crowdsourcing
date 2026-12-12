@@ -818,7 +818,8 @@ two path changes:
   - `skip` (the default) holds back the clashing account's reports too, so a server user is
     never shown as the author of someone else's reports.
   - `rename` takes the first `name-N` (N from 2) that is free on the server and is not the
-    username of another account in the file (the file's keys are read in a first pass).
+    username of another account or reporter in the file (the file's account keys and reporter
+    names are read in first passes).
   - `merge-by-email` compares addresses stripped and lower-cased and keeps the existing account
     as it is; with another address it falls back to `rename` and says why. Addresses are not
     verified, so it trusts the file.
@@ -827,7 +828,10 @@ two path changes:
     a skipped account can be imported later with `--force --include-admins`.
   - Reports of accounts deleted on the desktop (a hard delete there) are imported without an
     account, under the reporter's name, as the server keeps reports of deleted accounts; such a
-    name with invisible characters is rejected.
+    name with invisible characters is rejected. If the name (ignoring case) belongs to a server
+    account, the reports would appear under that account's name (anyone writing the file could
+    pick e.g. "admin"): `skip` holds them back, the other modes give the reporter a free
+    `name-N`, still without an account (review fix, P4.5e).
   - A report identical to one on the server (reporter name, time to the millisecond, place,
     values) is skipped as a duplicate, which makes `--force` safe with `skip` and
     `merge-by-email`.
