@@ -191,6 +191,9 @@ class ImportServiceTest {
         assertTrue(store.sourceReports().stream().noneMatch(r -> r.getReporter().equalsIgnoreCase("erin")));
         assertTrue(String.join("\n", skipped.lines()).contains(
                 "held back: erin: no account in the file, and the name belongs to a server account"), skipped.lines()::toString);
+        assertTrue(String.join("\n", skipped.lines()).contains(
+                "1 held back (with their account, or because their reporter's name is taken)"),
+                skipped.lines()::toString);
         assertFalse(store.sourceReporters().contains(serverErin));
 
         setUp();

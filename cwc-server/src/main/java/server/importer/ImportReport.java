@@ -253,8 +253,8 @@ public final class ImportReport {
 
         private void appendTo(List<String> lines) {
             lines.add(title + ": " + imported + " imported (" + withoutAccount + " of them without an account), "
-                    + heldBack + " held back with their account, " + duplicates + " already on the server, "
-                    + rejected.count + " rejected");
+                    + heldBack + " held back (with their account, or because their reporter's name is taken), "
+                    + duplicates + " already on the server, " + rejected.count + " rejected");
             if (imported > 0) {
                 lines.add("  new numbers: " + String.join(", ", numbers.describe()));
             }

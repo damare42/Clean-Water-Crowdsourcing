@@ -377,14 +377,17 @@ export CWC_DB_URL=jdbc:postgresql://localhost:5432/cwc CWC_DB_USER=cwc CWC_DB_PA
 java -jar cwc-server/target/cwc-server-1.0.1-SNAPSHOT.jar import-sqlite ~/cwc.db --dry-run --on-conflict=rename
 ```
 
+The report (log prefixes left out: each real line starts with a timestamp, the level and the
+logger name):
+
 ```
 DRY RUN, no rows were written. Import of cwc.db (desktop schema version 3, SHA-256 2c9e…c5af) with --on-conflict=rename --dry-run
 Accounts: 3 imported, 1 renamed, 0 merged, 1 skipped, 0 rejected
   renamed: alice -> alice-2
   skipped: root: administrator; --include-admins imports administrators
-Water source reports: 5 imported (1 of them without an account), 0 held back with their account, 0 already on the server, 0 rejected
+Water source reports: 5 imported (1 of them without an account), 0 held back (with their account, or because their reporter's name is taken), 0 already on the server, 0 rejected
   new numbers: 1-5 -> 42-46
-Water purity reports: 3 imported (0 of them without an account), 0 held back with their account, 0 already on the server, 0 rejected
+Water purity reports: 3 imported (0 of them without an account), 0 held back (with their account, or because their reporter's name is taken), 0 already on the server, 0 rejected
   new numbers: 1-3 -> 7-9
 ```
 

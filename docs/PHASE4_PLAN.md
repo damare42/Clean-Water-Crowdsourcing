@@ -78,7 +78,7 @@ deploy/            (P4.6) Dockerfile, compose.yaml, Caddyfile, render.yaml, fly.
 **Dependency rules**
 - `cwc-desktop` → `cwc-core`
 - `cwc-server` → `cwc-core`
-- `cwc-server` never depends on `cwc-desktop`.
+- `cwc-server` never depends on `cwc-desktop` at runtime; only its tests use cwc-desktop's persistence code (test scope, every transitive dependency excluded) to write desktop databases for the `import-sqlite` tests. Nothing from cwc-desktop is in the server jar.
 
 ### 3.2 Service seams (P4.3)
 
