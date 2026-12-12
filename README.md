@@ -318,6 +318,7 @@ table). Switch back with **This computer only**. In server mode:
   `http.proxyHost` properties, or `-Djava.net.useSystemProxies=true`). It waits at most
   5 seconds for a connection and 15 seconds for a whole answer, and never follows redirects.
   Requests to the server run in the background, so the window never waits for the network.
+  An answer that arrives after you signed out (or signed in again) is ignored.
 
 ### Run it locally
 

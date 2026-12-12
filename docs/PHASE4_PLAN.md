@@ -634,6 +634,21 @@ two path changes:
     another host), no %-escapes in the path, port 1–65535. The base URL is built without
     `resolve`, and every request URL is checked to stay on the configured scheme, host and port.
   - **Lists:** `nextAfter` must move forward, and a list may have at most 200,000 reports.
+- **Re-review follow-ups (P4.3e):**
+  - **Late answers after a session ended are dropped:** `Main.load` notes the session when a
+    request starts. Signing out, the server ending the session, choosing another server,
+    closing the app and signing in again all start a new one, and an answer from an earlier
+    session calls neither callback. A shell is never built without a signed-in account
+    (`showPage` shows the sign-in page instead). A report's details open only over the map
+    page they were asked from, and only while signed in.
+  - **Moving on while a report is being filed:** the confirmation still shows, but the app only
+    returns to the map if the form is still the page shown.
+  - **Local mode errors:** only the errors the pages explain (wrong input, no permission, the
+    database failed) are shown on the page. Any other exception is a bug and is thrown on, as
+    before.
+  - **Busy buttons:** while a report is being filed, its Submit button is disabled and says
+    "Sending…". The profile's Save and the history's Show buttons are disabled while their
+    request runs, and the server choice is locked while signing in.
 
 **Work**
 - The client interfaces from §3.2: local and remote implementations.

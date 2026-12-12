@@ -36,6 +36,7 @@ import model.remote.ServerConnection;
 import model.remote.ServerEvents;
 import model.persistence.DataAccessException;
 import model.persistence.DatabaseLocation;
+import model.service.PermissionDeniedException;
 
 import java.io.IOException;
 import java.net.URL;
@@ -45,6 +46,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -95,6 +97,10 @@ public class Main extends Application {
     /** The welcome page while it is shown, for notices such as "your session has ended". */
     private WelcomeController welcomePage;
     private Account loggedAccount;
+    /** Answers to server requests from an ended session are dropped (see {@link #load}). */
+    private final SessionGeneration session = new SessionGeneration();
+    /** The controller of the page shown in the shell, if any. */
+    private Page shownPage;
     /** The sidebar frame of the signed-in pages; null while nobody is signed in. */
     private ShellController shell;
     /** Runs slow work (password hashing) off the FX thread, one job at a time. */
@@ -237,6 +243,7 @@ public class Main extends Application {
      */
     @Override
     public void stop() {
+        session.next();
         if (backend != null) {
             closeBackend(backend);
             backend = null;
@@ -334,6 +341,7 @@ public class Main extends Application {
     }
 
     private void switchBackend(Backend next, String mode) {
+        session.next();
         if (backend != null) {
             closeBackend(backend);
         }
@@ -409,6 +417,7 @@ public class Main extends Application {
             return;
         }
         loggedAccount = null;
+        session.next();
         forgetLocation();
         gotoWelcome();
         if (welcomePage != null) {
@@ -454,26 +463,40 @@ public class Main extends Application {
     /**
      * Runs a request to where the reports are kept. On this computer it runs at once, as the
      * pages always did. On a server it runs off the UI thread (the window never waits for the
-     * network). Either way exactly one callback is then called on the FX thread.
+     * network), and the answer is dropped if the session ended meanwhile (signed out, ended
+     * by the server, another server chosen, the app closed, or signed in again); otherwise
+     * exactly one callback is then called on the FX thread.
+     * <p>
+     * On this computer only the errors the pages explain (wrong input, no permission, the
+     * database failed) go to {@code onFailure}; any other exception is a bug and is thrown on.
      *
      * @param work the request; must not touch the UI
      * @param onSuccess gets its result
      * @param onFailure gets the exception it threw
      * @param <T> the result type
      */
-    public <T> void load(Callable<T> work, Consumer<T> onSuccess, Consumer<Throwable> onFailure) {
+    public <T> void load(Supplier<T> work, Consumer<T> onSuccess, Consumer<Throwable> onFailure) {
         if (!getBackend().isRemote()) {
             T result;
             try {
-                result = work.call();
-            } catch (Exception e) {
+                result = work.get();
+            } catch (IllegalArgumentException | PermissionDeniedException | DataAccessException e) {
                 onFailure.accept(e);
                 return;
             }
             onSuccess.accept(result);
             return;
         }
-        runInBackground(work, onSuccess, onFailure);
+        long asked = session.current();
+        runInBackground(work::get, session.onlyIn(asked, onSuccess), session.onlyIn(asked, onFailure));
+    }
+
+    /**
+     * @param page a page's controller
+     * @return true if that page is the one shown in the shell now
+     */
+    public boolean isShowing(Page page) {
+        return page != null && page == shownPage && shell != null;
     }
 
     /**
@@ -482,8 +505,16 @@ public class Main extends Application {
      * @return the page's controller, or empty if the page could not be loaded
      */
     private <C extends Page> Optional<C> showPage(String fxml) {
+        if (loggedAccount == null) {
+            // Nobody is signed in (e.g. a late answer after signing out): never a shell
+            // without an account; the sign-in page instead.
+            LOGGER.log(Level.WARNING, "Not showing {0}: nobody is signed in", fxml);
+            gotoWelcome();
+            return Optional.empty();
+        }
         currentMap = null;
         currentPage = fxml;
+        shownPage = null;
         try {
             if (shell == null || shell.getAccount() != loggedAccount) {
                 FXMLLoader shellLoader = load(SHELL);
@@ -495,6 +526,7 @@ public class Main extends Application {
             shell.showPage(loader.getRoot(), fxml);
             layOut(stage.getScene().getRoot());
             C page = loader.getController();
+            shownPage = page;
             page.setApp(this);
             return Optional.of(page);
         } catch (IOException | RuntimeException ex) {
@@ -511,6 +543,8 @@ public class Main extends Application {
         try {
             shell = null;
             currentPage = null;
+            shownPage = null;
+            currentMap = null;
             FXMLLoader loader = load(fxml);
             setSceneRoot(loader.getRoot());
             Page page = loader.getController();
@@ -656,6 +690,7 @@ public class Main extends Application {
      */
     public void loginSucceeded(Account account) {
         loggedAccount = account;
+        session.next();
         gotoApp();
         requestLocation(false);
     }
@@ -671,6 +706,7 @@ public class Main extends Application {
             return false;
         }
         loggedAccount = account.get();
+        session.next();
         gotoProfile();
         requestLocation(false);
         return true;
@@ -682,6 +718,7 @@ public class Main extends Application {
      */
     public boolean accountLogout() {
         loggedAccount = null;
+        session.next();
         if (backend != null && backend.isRemote() && background != null) {
             // Logging out on the server is a network call: not on the UI thread.
             Backend signedOut = backend;
@@ -857,6 +894,9 @@ public class Main extends Application {
      * @param report the report to show
      */
     public void showReportDetails(Report report) {
+        if (loggedAccount == null) {
+            return;
+        }
         try {
             FXMLLoader loader = load("/view/ReportDetails.fxml");
             Stage dialog = dialogStage(loader.getRoot(), report.getTitle());

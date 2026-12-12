@@ -7,6 +7,7 @@ import javafx.fxml.Initializable;
 import javafx.scene.chart.CategoryAxis;
 import javafx.scene.chart.LineChart;
 import javafx.scene.chart.XYChart;
+import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
@@ -66,6 +67,8 @@ public class PurityHistoryController implements Initializable, Page {
     private Main application;
     /** True while the history is loading (server mode). */
     private boolean loading;
+    @FXML
+    private Button showButton;
 
     @Override
     public void initialize(URL location, ResourceBundle resources) {
@@ -108,14 +111,14 @@ public class PurityHistoryController implements Initializable, Page {
             int chosenYear = Validation.parseYear(year.getText());
             PurityMetric chosenMetric = metric.getValue();
             Account viewer = application.getLoggedAccount();
-            loading = true;
+            setLoading(true);
             application.load(() -> application.getBackend().purityReports()
                     .history(viewer, center, radiusKm, chosenYear, chosenMetric), history -> {
-                        loading = false;
+                        setLoading(false);
                         fieldErrors.clear();
                         draw(history);
                     }, error -> {
-                        loading = false;
+                        setLoading(false);
                         if (error instanceof IllegalArgumentException || error instanceof PermissionDeniedException) {
                             showError(error.getMessage());
                             fieldErrors.show(error.getMessage());
@@ -127,7 +130,17 @@ public class PurityHistoryController implements Initializable, Page {
         } catch (IllegalArgumentException e) {
             showError(e.getMessage());
             fieldErrors.show(e.getMessage());
+        } catch (RuntimeException e) {
+            // An unexpected error on this computer: the page stays usable.
+            setLoading(false);
+            throw e;
         }
+    }
+
+    /** While the history is loading the Show button cannot be pressed again. */
+    private void setLoading(boolean busy) {
+        loading = busy;
+        showButton.setDisable(busy);
     }
 
     private void showError(String text) {

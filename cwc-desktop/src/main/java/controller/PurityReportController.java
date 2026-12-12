@@ -4,9 +4,11 @@ import fxapp.Main;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
+import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import model.Account;
 import model.GeoPoint;
 import model.Validation;
 import model.WaterPurityCondition;
@@ -54,6 +56,11 @@ public class PurityReportController implements Initializable, Page {
     private Main application;
     /** True while the report is being filed (server mode), so a second click does not file it twice. */
     private boolean submitting;
+    /** The Submit button's text, and its text while a report is being filed. */
+    private static final String SUBMIT = "Submit report";
+    private static final String SENDING = "Sending\u2026";
+    @FXML
+    private Button submitReport;
 
     @Override
     public void initialize(URL location, ResourceBundle resources) {
@@ -92,19 +99,30 @@ public class PurityReportController implements Initializable, Page {
         if (submitting) {
             return;
         }
+        GeoPoint location;
+        double virus;
+        double contaminant;
         try {
-            GeoPoint location = GeoPoint.parse(latitude.getText(), longitude.getText());
-            double virus = Validation.parseVirusPpm(virusPpm.getText());
-            double contaminant = Validation.parseContaminantPpm(contaminantPpm.getText());
-            WaterPurityCondition chosen = condition.getValue();
-            submitting = true;
+            location = GeoPoint.parse(latitude.getText(), longitude.getText());
+            virus = Validation.parseVirusPpm(virusPpm.getText());
+            contaminant = Validation.parseContaminantPpm(contaminantPpm.getText());
+        } catch (IllegalArgumentException e) {
+            showError(e.getMessage());
+            return;
+        }
+        WaterPurityCondition chosen = condition.getValue();
+        Account reporter = application.getLoggedAccount();
+        setSubmitting(true);
+        try {
             application.load(() -> application.getBackend().purityReports().submit(
-                    application.getLoggedAccount(), location, chosen, virus, contaminant), report -> {
-                        submitting = false;
-                        application.gotoApp();
+                    reporter, location, chosen, virus, contaminant), report -> {
+                        setSubmitting(false);
+                        if (application.isShowing(this)) {
+                            application.gotoApp();
+                        }
                         application.showToast("Purity report #" + report.getReportNumber() + " submitted");
                     }, error -> {
-                        submitting = false;
+                        setSubmitting(false);
                         if (error instanceof IllegalArgumentException || error instanceof PermissionDeniedException) {
                             showError(error.getMessage());
                         } else {
@@ -112,9 +130,18 @@ public class PurityReportController implements Initializable, Page {
                             showError("Could not save the report: " + error.getMessage());
                         }
                     });
-        } catch (IllegalArgumentException e) {
-            showError(e.getMessage());
+        } catch (RuntimeException e) {
+            // An unexpected error on this computer: the form stays usable.
+            setSubmitting(false);
+            throw e;
         }
+    }
+
+    /** While a report is being filed the Submit button says so and cannot be pressed again. */
+    private void setSubmitting(boolean busy) {
+        submitting = busy;
+        submitReport.setDisable(busy);
+        submitReport.setText(busy ? SENDING : SUBMIT);
     }
 
     /**

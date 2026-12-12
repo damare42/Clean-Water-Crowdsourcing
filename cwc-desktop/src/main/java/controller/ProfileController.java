@@ -92,6 +92,8 @@ public class ProfileController implements Initializable, Page {
     private Main application;
     /** True while a save runs (server mode), so a second click does not save twice. */
     private boolean saving;
+    @FXML
+    private Button saveButton;
 
     /**
      * Sets up the profile page with the logged-in account's details.
@@ -197,26 +199,43 @@ public class ProfileController implements Initializable, Page {
         String mail = email.getText();
         String tel = phone.getText();
         String where = address.getText();
-        saving = true;
-        application.load(() -> {
-            application.getBackend().profile().updateProfile(self, first, last, mail, tel, where);
-            return Boolean.TRUE;
-        }, done -> {
-            saving = false;
-            fieldErrors.clear();
-            showMessage("Profile updated", Banners.Kind.SUCCESS);
-            showIdentity(self);
-            application.accountChanged();
-        }, error -> {
-            saving = false;
-            if (error instanceof IllegalArgumentException || error instanceof PermissionDeniedException) {
-                showMessage(error.getMessage(), Banners.Kind.DANGER);
-                fieldErrors.show(error.getMessage());
-            } else {
-                LOGGER.log(Level.SEVERE, "Could not save profile", error);
-                showMessage("Could not save the profile: " + error.getMessage(), Banners.Kind.DANGER);
-            }
-        });
+        setSaving(true);
+        try {
+            application.load(() -> {
+                application.getBackend().profile().updateProfile(self, first, last, mail, tel, where);
+                return Boolean.TRUE;
+            }, this::saved, this::notSaved);
+        } catch (RuntimeException e) {
+            // An unexpected error on this computer: the page stays usable.
+            setSaving(false);
+            throw e;
+        }
+    }
+
+    private void saved(Boolean done) {
+        Account self = application.getLoggedAccount();
+        setSaving(false);
+        fieldErrors.clear();
+        showMessage("Profile updated", Banners.Kind.SUCCESS);
+        showIdentity(self);
+        application.accountChanged();
+    }
+
+    private void notSaved(Throwable error) {
+        setSaving(false);
+        if (error instanceof IllegalArgumentException || error instanceof PermissionDeniedException) {
+            showMessage(error.getMessage(), Banners.Kind.DANGER);
+            fieldErrors.show(error.getMessage());
+        } else {
+            LOGGER.log(Level.SEVERE, "Could not save profile", error);
+            showMessage("Could not save the profile: " + error.getMessage(), Banners.Kind.DANGER);
+        }
+    }
+
+    /** While the profile is being saved the Save button cannot be pressed again. */
+    private void setSaving(boolean busy) {
+        saving = busy;
+        saveButton.setDisable(busy);
     }
 
     /**

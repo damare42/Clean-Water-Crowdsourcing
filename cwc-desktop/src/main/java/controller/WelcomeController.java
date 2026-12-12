@@ -209,6 +209,8 @@ public class WelcomeController implements Page {
         signInButton.setDisable(busy);
         signInButton.setGraphic(busy ? busyIndicator : null);
         createAccountButton.setDisable(busy);
+        // Where to sign in cannot change while signing in.
+        connectionChoice.setDisable(busy);
         accountId.setDisable(busy);
         password.setDisable(busy);
     }

@@ -465,7 +465,12 @@ public class AppViewController implements Initializable, Page {
                         : MapMarker.KIND_PURITY.equals(kind)
                         ? application.getBackend().purityReports().find(account, number).map(r -> (Report) r)
                         : java.util.Optional.<Report>empty(),
-                found -> found.ifPresent(application::showReportDetails),
+                found -> {
+                    // Not over another page if the user moved on while it was loading.
+                    if (application.isShowing(this)) {
+                        found.ifPresent(application::showReportDetails);
+                    }
+                },
                 error -> LOGGER.log(Level.WARNING, "Could not open " + kind + " report " + number, error));
     }
 

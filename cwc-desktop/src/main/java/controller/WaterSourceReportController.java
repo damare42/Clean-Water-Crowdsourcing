@@ -4,9 +4,11 @@ import fxapp.Main;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
+import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import model.Account;
 import model.GeoPoint;
 import model.Validation;
 import model.WaterSourceCondition;
@@ -31,6 +33,12 @@ public class WaterSourceReportController implements Initializable, Page {
     private Main application;
     /** True while the report is being filed (server mode), so a second click does not file it twice. */
     private boolean submitting;
+    /** The Submit button's text, and its text while a report is being filed. */
+    private static final String SUBMIT = "Submit report";
+    private static final String SENDING = "Sending\u2026";
+    /** The Submit button (fx:id submitReport; its action is {@link #submitReport()}). */
+    @FXML
+    private Button submitReport;
     @FXML
     private Label username;
     @FXML
@@ -101,19 +109,29 @@ public class WaterSourceReportController implements Initializable, Page {
         if (submitting) {
             return;
         }
+        double lat;
+        double lng;
         try {
-            double lat = Validation.parseLatitude(latitude.getText());
-            double lng = Validation.parseLongitude(longitude.getText());
-            WaterSourceType chosenType = type.getValue();
-            WaterSourceCondition chosenCondition = condition.getValue();
-            submitting = true;
+            lat = Validation.parseLatitude(latitude.getText());
+            lng = Validation.parseLongitude(longitude.getText());
+        } catch (IllegalArgumentException e) {
+            showError(e.getMessage());
+            return;
+        }
+        WaterSourceType chosenType = type.getValue();
+        WaterSourceCondition chosenCondition = condition.getValue();
+        Account reporter = application.getLoggedAccount();
+        setSubmitting(true);
+        try {
             application.load(() -> application.getBackend().sourceReports().submit(
-                    application.getLoggedAccount(), lat, lng, chosenType, chosenCondition), report -> {
-                        submitting = false;
-                        application.gotoApp();
+                    reporter, lat, lng, chosenType, chosenCondition), report -> {
+                        setSubmitting(false);
+                        if (application.isShowing(this)) {
+                            application.gotoApp();
+                        }
                         application.showToast("Report #" + report.getReportNumber() + " submitted");
                     }, error -> {
-                        submitting = false;
+                        setSubmitting(false);
                         if (error instanceof IllegalArgumentException || error instanceof PermissionDeniedException) {
                             showError(error.getMessage());
                         } else {
@@ -121,9 +139,18 @@ public class WaterSourceReportController implements Initializable, Page {
                             showError("Could not save the report: " + error.getMessage());
                         }
                     });
-        } catch (IllegalArgumentException e) {
-            showError(e.getMessage());
+        } catch (RuntimeException e) {
+            // An unexpected error on this computer: the form stays usable.
+            setSubmitting(false);
+            throw e;
         }
+    }
+
+    /** While a report is being filed the Submit button says so and cannot be pressed again. */
+    private void setSubmitting(boolean busy) {
+        submitting = busy;
+        submitReport.setDisable(busy);
+        submitReport.setText(busy ? SENDING : SUBMIT);
     }
 
     /**

@@ -12,6 +12,7 @@ import javafx.scene.control.TableView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
+import model.Account;
 import model.GeoPoint;
 import model.Permission;
 import model.WaterPurityCondition;
@@ -116,7 +117,8 @@ public class PurityListController implements Initializable, Page {
         if (application.getBackend().isRemote()) {
             reportTable.setPlaceholder(new Label("Loading\u2026"));
         }
-        application.load(() -> application.getBackend().purityReports().list(application.getLoggedAccount()), items -> {
+        Account viewer = application.getLoggedAccount();
+        application.load(() -> application.getBackend().purityReports().list(viewer), items -> {
             reportTable.setPlaceholder(emptyPlaceholder);
             reportTable.setItems(FXCollections.observableArrayList(items));
             // Replacing the items clears the sort order, so set the default here.
