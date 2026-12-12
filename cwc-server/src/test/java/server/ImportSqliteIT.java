@@ -346,12 +346,12 @@ class ImportSqliteIT {
         assertEquals(before, counts(), "nothing written, not even the security log or imports");
         assertEquals(lastEvent, (long) db().sql("select coalesce(max(id), 0) from security_log")
                 .query(Long.class).single());
-        assertTrue(dry.get(0).startsWith("DRY RUN, nothing was written. Import of cwc.db"), dry.get(0));
+        assertTrue(dry.get(0).startsWith("DRY RUN, no rows were written. Import of cwc.db"), dry.get(0));
 
         from = output.getOut().length();
         assertEquals(ImportSqliteCommand.EXIT_IMPORTED, run("--on-conflict=rename", "--include-admins"));
         List<String> real = reportLines(output, from);
-        assertEquals(dry.get(0).replace("DRY RUN, nothing was written. ", "").replace(" --dry-run", ""), real.get(0));
+        assertEquals(dry.get(0).replace("DRY RUN, no rows were written. ", "").replace(" --dry-run", ""), real.get(0));
         assertEquals(dry.subList(1, dry.size()), real.subList(1, real.size()), "the same report");
         assertEquals(before.get("accounts") + 5, count("accounts"));
     }

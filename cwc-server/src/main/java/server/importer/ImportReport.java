@@ -143,7 +143,7 @@ public final class ImportReport {
      */
     public List<String> lines() {
         List<String> lines = new ArrayList<>();
-        lines.add((options.dryRun() ? "DRY RUN, nothing was written. " : "")
+        lines.add((options.dryRun() ? "DRY RUN, no rows were written. " : "")
                 + "Import of " + ImportText.show(fileName) + " (desktop schema version " + schemaVersion + ", SHA-256 "
                 + sha256 + ") with " + options.describe());
         if (earlierImports > 0) {

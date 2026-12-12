@@ -289,7 +289,7 @@ class ImportServiceTest {
             report.sourceReports().imported(2 * i, i, true);
         }
         List<String> lines = report.lines();
-        assertTrue(lines.get(0).startsWith("DRY RUN, nothing was written."), lines.get(0));
+        assertTrue(lines.get(0).startsWith("DRY RUN, no rows were written."), lines.get(0));
         assertTrue(lines.contains("  ... and 5 more rejected"), lines::toString);
         assertTrue(lines.stream().anyMatch(l -> l.endsWith("... and 5 more ranges")));
         assertTrue(lines.size() < ImportReport.MAX_LISTED + 20);

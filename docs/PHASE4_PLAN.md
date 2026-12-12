@@ -782,9 +782,9 @@ two path changes:
 2. Imported users log in with their old passwords.
 3. A clash produces a rename report.
 4. Re-import is refused without `--force`.
-5. The dry run writes nothing.
+5. The dry run writes no rows (sequence numbers may be used up).
 
-**Status: done** (commits P4.5a–P4.5d). Notes on how it was built:
+**Status: done** (commits P4.5a–P4.5d; review fixes P4.5e–P4.5i). Notes on how it was built:
 
 - **The file is copied first** (`PrivateCopy`, review fix P4.5f): the original must be a
   regular file (`NOFOLLOW_LINKS`; links, folders, devices and pipes are refused at once instead
@@ -874,7 +874,7 @@ two path changes:
   rename, merge-by-email, `--include-admins`, `--force`, and a trigger failing the last purity
   report, after which every table count is unchanged.
 - **End to end:** a database seeded with the desktop code, imported with the server jar
-  (`--dry-run` wrote nothing, the import wrote 5 accounts, 8 reports, 1 `imports` row and 1 event,
+  (`--dry-run` wrote no rows, the import wrote 5 accounts, 8 reports, 1 `imports` row and 1 event,
   the repeat was refused), then the desktop app in server mode signed in as alice and as root
   with their desktop passwords and saw the imported reports and accounts (dave still banned).
 

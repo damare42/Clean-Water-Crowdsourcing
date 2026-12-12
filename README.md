@@ -378,7 +378,7 @@ java -jar cwc-server/target/cwc-server-1.0.1-SNAPSHOT.jar import-sqlite ~/cwc.db
 ```
 
 ```
-DRY RUN, nothing was written. Import of cwc.db (desktop schema version 3, SHA-256 2c9e…c5af) with --on-conflict=rename --dry-run
+DRY RUN, no rows were written. Import of cwc.db (desktop schema version 3, SHA-256 2c9e…c5af) with --on-conflict=rename --dry-run
 Accounts: 3 imported, 1 renamed, 0 merged, 1 skipped, 0 rejected
   renamed: alice -> alice-2
   skipped: root: administrator; --include-admins imports administrators
@@ -392,7 +392,7 @@ Then run it again without `--dry-run`. The options:
 
 | Option | Meaning |
 |---|---|
-| `--dry-run` | Do all the work, print the report (marked "DRY RUN"), then roll everything back: nothing is written, not even the security log |
+| `--dry-run` | Do all the work, print the report (marked "DRY RUN"), then roll everything back: no rows are written, not even to the security log (sequence numbers may be used up) |
 | `--on-conflict=skip` | (default) A desktop account whose username is taken on the server (ignoring case) is left out, **with its reports** (so they are never attributed to someone else) |
 | `--on-conflict=rename` | It is imported under the first free `name-2`, `name-3`, … (free on the server and not the name of another account or reporter in the file); the report lists old → new |
 | `--on-conflict=merge-by-email` | If the server account has the same e-mail address (ignoring case and surrounding spaces), the desktop account's reports go to it and the server account stays as it is (password, role, profile, ban); otherwise as `rename`. E-mail addresses are not verified on either side, so this trusts the file: only merge a file you trust |
@@ -596,7 +596,7 @@ desktop databases written by the desktop app's own persistence code and malforme
 files. The integration tests run the same scenarios, the repository contract tests and schema
 checks against a real PostgreSQL 16, plus the security log's retention job, paging under
 concurrent writers, and `import-sqlite` end to end (imported users sign in through the API,
-dry runs and failures write nothing):
+dry runs and failures write no rows):
 
 ```sh
 sudo pg_ctlcluster 16 main start
