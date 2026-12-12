@@ -677,9 +677,9 @@ two path changes:
    - the token never touches disk (scan the local database and the home directory).
 3. Contract tests against recorded responses pass.
 
-> The flow check bans alice with the same SQL statement as `JdbcAccountRepository.setBanned`,
-> because the ban endpoint comes with P4.4. Like the local-mode harnesses, the flow check runs
-> outside the repo (Xvfb, a local server). P4.4 repeats the ban step through the API.
+> Since P4.4 the flow check bans and unbans alice through the admin API (administrator
+> instance `ada`); before that it used the same SQL statement as `JdbcAccountRepository.setBanned`.
+> Like the local-mode harnesses, the flow check runs outside the repo (Xvfb, a local server).
 
 ### P4.4 — Admin and security log over the API
 
@@ -761,6 +761,9 @@ two path changes:
     a stalled server no longer delays the new backend. Work queued for an old backend is
     skipped (neither callback runs) instead of running against the new one.
   - Still open: no confirmation for a report filed just before signing out (unchanged).
+- **Open follow-up:** a way to make another account an administrator on a server (an admin
+  endpoint or a `create-admin --additional` command, logged). Until then a second administrator
+  can only be made by SQL or through the P4.5 import.
 - **Remote flow check:** alice is now banned and unbanned through the API by an administrator
   instance (`ada`), which also signs bob out everywhere (he returns to sign-in with the
   signed-out message) and pages a security log of 160 events with "Load older" while the others
