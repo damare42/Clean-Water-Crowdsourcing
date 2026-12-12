@@ -49,7 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * ({@code src/test/resources/server-api}, recorded from cwc-server with curl; the tokens in
  * them are replaced by fakes). Covers every endpoint the desktop app uses, the requests it
  * sends (desktop marker, Bearer token, JSON bodies) and how it reads errors: problem
- * details, 401 (with and without a reason), 403, 404, 409, 429 with Retry-After, 500,
+ * details, 401 (with and without a reason), 403, 404, 409, 429 with Retry-After, 500, 503 (busy),
  * non-JSON answers and an unreachable server. The admin fixtures (P4.4) were recorded the
  * same way: alice, bob and carol registered, root created with create-admin, then alice
  * banned and unbanned, bob signed out everywhere and carol deleted. Hermetic: loopback only.
@@ -285,6 +285,12 @@ class RemoteBackendContractTest {
                 () -> backend.sourceReports().submit(max, 1, 2, WaterSourceType.Well, WaterSourceCondition.Potable))
                 .getMessage();
         assertTrue(limited.startsWith("Too many requests. Please try again in"), limited);
+        stub.on("POST", "source-reports", "source-create-503");
+        assertEquals("The server is busy and could not file the report right now. Please try again shortly.",
+                assertThrows(DataAccessException.class, () -> backend.sourceReports().submit(max, 1, 2,
+                        WaterSourceType.Well, WaterSourceCondition.Potable)).getMessage());
+        assertTrue(unavailable.isEmpty(), "a busy server is not an unreachable one");
+        assertTrue(backend.connection().hasSession(), "the session survives a busy server");
     }
 
     @Test

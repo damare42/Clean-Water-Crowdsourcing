@@ -17,6 +17,7 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import server.persistence.ServerBusyException;
 
 /**
  * Turns exceptions into problem responses. Clients get a status and a message meant for
@@ -44,6 +45,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ResponseEntity<ProblemDetail> denied(PermissionDeniedException e) {
         // The core has recorded the denial in the security log (with the client address).
         return response(HttpStatus.FORBIDDEN, e.getMessage(), new HttpHeaders());
+    }
+
+    @ExceptionHandler(ServerBusyException.class)
+    ResponseEntity<ProblemDetail> busy(ServerBusyException e) {
+        LOGGER.warn("A request gave up waiting for a lock held by a running import");
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.RETRY_AFTER, Long.toString(ServerBusyException.RETRY_AFTER_SECONDS));
+        return response(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage(), headers);
     }
 
     @ExceptionHandler(DataAccessResourceFailureException.class)

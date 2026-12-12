@@ -56,6 +56,8 @@ import java.util.logging.Logger;
  *         {@link IllegalArgumentException} with the server's message;</li>
  *     <li>401: {@link SessionEndedException} (the app returns to the sign-in page);</li>
  *     <li>429: {@link IllegalArgumentException} with the server's "try again in ..." message;</li>
+ *     <li>503 (busy, e.g. while an administrator imports a desktop database):
+ *         {@link DataAccessException} saying so;</li>
  *     <li>other errors, unreachable server, unexpected answers: {@link DataAccessException}.</li>
  * </ul>
  */
@@ -511,6 +513,10 @@ public final class RemoteBackend implements Backend {
 
     private static DataAccessException failure(ServerConnection.Response r, String action) {
         LOGGER.log(Level.WARNING, "The server could not {0}: status {1}", new Object[]{action, r.status()});
+        if (r.status() == 503) {
+            return new DataAccessException("The server is busy and could not " + action
+                    + " right now. Please try again shortly.");
+        }
         return new DataAccessException("The server could not " + action + " (error " + r.status()
                 + "). Please try again later.");
     }

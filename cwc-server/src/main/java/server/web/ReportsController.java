@@ -80,6 +80,7 @@ public class ReportsController {
     @ApiResponse(responseCode = "400", description = "Invalid report")
     @ApiResponse(responseCode = "403", description = "This account type may not file source reports")
     @ApiResponse(responseCode = "429", description = "Too many new reports")
+    @ApiResponse(responseCode = "503", description = "Busy (an import is running): try again after Retry-After seconds")
     ResponseEntity<SourceReportResponse> createSource(@Parameter(hidden = true) @AuthenticationPrincipal
                                                       CurrentSession session, @RequestBody SourceReportRequest form) {
         reportLimiter.acquire(session.accountId().toString());
@@ -130,6 +131,7 @@ public class ReportsController {
     @ApiResponse(responseCode = "400", description = "Invalid report")
     @ApiResponse(responseCode = "403", description = "This account type may not file purity reports")
     @ApiResponse(responseCode = "429", description = "Too many new reports")
+    @ApiResponse(responseCode = "503", description = "Busy (an import is running): try again after Retry-After seconds")
     ResponseEntity<PurityReportResponse> createPurity(@Parameter(hidden = true) @AuthenticationPrincipal
                                                       CurrentSession session, @RequestBody PurityReportRequest form) {
         reportLimiter.acquire(session.accountId().toString());

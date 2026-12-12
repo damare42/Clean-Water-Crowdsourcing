@@ -414,7 +414,9 @@ What is imported:
   a free `name-N` (listed in the report). A report identical to one already on the server (same reporter name, time to the
   millisecond, place and values) is skipped.
 - **Nothing half-done:** the whole import is one transaction. If anything fails, nothing is
-  written. Report filing on the server waits while an import runs.
+  written. While an import runs, report filing waits at most 2.5 seconds for it and then
+  answers 503 with `Retry-After` ("The server is busy", which the desktop app shows), so
+  **run imports in a quiet period** (a large file can take a while; a dry run shows how long).
 - **Records:** the `imports` table keeps the file's SHA-256, time, options and the counts, and
   the security log gets one `IMPORTED` event (actor `import-sqlite`, the file's hash, the counts).
   The report shows usernames, never e-mail addresses or password hashes.

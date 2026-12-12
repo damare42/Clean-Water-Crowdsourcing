@@ -53,7 +53,7 @@ public final class JdbcPurityReportRepository implements ServerPurityReportRepos
     public WaterPurityReport add(WaterPurityReportDraft draft) {
         Objects.requireNonNull(draft, "draft");
         return tx.execute(status -> {
-            jdbc.sql("select pg_advisory_xact_lock(:lock)").param("lock", NUMBER_LOCK).query((rs, n) -> 1).list();
+            ReportSql.lockNumbers(jdbc, NUMBER_LOCK);
             int number = nextReportNumber();
             jdbc.sql("insert into purity_reports (" + COLUMNS + ") values (:number, " + ReportSql.REPORTER_ID
                             + ", :reporter, :at, :lat, :lon, :condition, :virus, :contaminant)")

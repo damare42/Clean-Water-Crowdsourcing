@@ -822,10 +822,17 @@ two path changes:
   10,000,000, which the server refuses since 2,000,000 is its limit, so such a row is rejected
   with that reason). A bad row becomes a report line, never an exception.
 - **All or nothing.** `ImportService` runs everything in one transaction: it first takes an
-  import advisory lock and both report number locks (always in that order; report filing waits
-  meanwhile), checks `imports` for the file's SHA-256, imports, writes the `IMPORTED` event and
+  import advisory lock and both report number locks (always in that order), checks `imports` for the file's SHA-256, imports, writes the `IMPORTED` event and
   the `imports` row, and for `--dry-run` marks the transaction rollback-only. A refusal, a file
   that fails half-way and any database error roll everything back (exit code 1).
+- **Report filing during an import** (review fix P4.5h): filing used to wait for the number
+  lock for the whole import while holding a pool connection, so a long import could use up the
+  pool and stall the server. It now sets a transaction-local `lock_timeout` of 2.5 s around
+  `pg_advisory_xact_lock` (and restores the previous value, in case it runs inside a longer
+  transaction); on `55P03` it throws `ServerBusyException`, answered as 503 problem+json with
+  `Retry-After: 5` (documented in openapi.json for both POST endpoints). The desktop app shows
+  "The server is busy and could not file the report right now. Please try again shortly." (a
+  recorded `source-create-503` fixture). The README advises running imports in a quiet period.
 - **Decisions.**
   - `skip` (the default) holds back the clashing account's reports too, so a server user is
     never shown as the author of someone else's reports.
