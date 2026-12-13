@@ -1,0 +1,72 @@
+# Example Render Blueprint (https://render.com/docs/blueprint-spec) for the server and a managed
+# PostgreSQL 16. Nothing is deployed by this repository: deploying is an owner action with your
+# own Render account. When you create the Blueprint, give deploy/render.yaml as its path (or
+# copy it to render.yaml at the repository root, Render's default), and review every value first.
+#
+# What you set yourself (Render dashboard, "Environment"; never commit values):
+#   CWC_DB_URL                 jdbc:postgresql://<internal host>:5432/cwc (the database's
+#                              internal host name from its "Connections" page; no user or
+#                              password in the URL)
+#   CWC_DB_PASSWORD            the runtime role's password (see "Database roles" below)
+#   CWC_TRUSTED_PROXIES        the address range Render's proxy connects from, so that rate
+#                              limits and the security log see the real client address
+#                              (check Render's documentation; empty = the proxy's address)
+# Filled in by Render from the database below:
+#   CWC_DB_MIGRATION_USER, CWC_DB_MIGRATION_PASSWORD (the database's own user owns the schema)
+#
+# Database roles (README, "Database roles"): Render creates one user, which owns the database
+# and runs the migrations. Create the runtime role once, before the first deploy, with psql
+# and the database's external connection string (from the dashboard):
+#   create role cwc_app login password '<a long random password>';
+#   grant connect on database cwc to cwc_app;
+# If your plan does not allow creating roles, leave CWC_DB_MIGRATION_USER and
+# CWC_DB_MIGRATION_PASSWORD unset and set CWC_DB_USER/CWC_DB_PASSWORD to the database's user:
+# the server then runs with one role and warns that the security log is only protected against
+# accidents.
+#
+# Backups: Render's managed PostgreSQL has its own backups; deploy/backup.sh works too, from any
+# machine with pg_dump 16 and access to the external connection string.
+
+services:
+  - type: web
+    name: cwc-server
+    runtime: docker
+    dockerfilePath: ./deploy/Dockerfile
+    dockerContext: .
+    plan: starter
+    region: frankfurt
+    autoDeploy: false
+    healthCheckPath: /actuator/health/readiness
+    envVars:
+      # Render routes to the port the service listens on; 10000 is its default.
+      - key: CWC_PORT
+        value: "10000"
+      - key: CWC_SECURE_COOKIES
+        value: "true"
+      - key: CWC_DB_URL
+        sync: false
+      - key: CWC_DB_USER
+        value: cwc_app
+      - key: CWC_DB_PASSWORD
+        sync: false
+      - key: CWC_DB_MIGRATION_USER
+        fromDatabase:
+          name: cwc-db
+          property: user
+      - key: CWC_DB_MIGRATION_PASSWORD
+        fromDatabase:
+          name: cwc-db
+          property: password
+      - key: CWC_TRUSTED_PROXIES
+        sync: false
+
+databases:
+  - name: cwc-db
+    databaseName: cwc
+    user: cwc_owner
+    plan: basic-256mb
+    region: frankfurt
+    postgresMajorVersion: "16"
+    # No access from the internet; the server reaches it over Render's private network. Add
+    # your own address here only while you create the runtime role or run a backup.
+    ipAllowList: []
