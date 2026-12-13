@@ -277,13 +277,14 @@ that it opens its database. `tools/make-icons.py` regenerates the app icons in
 ## Server
 
 `cwc-server` is the shared server of Phase 4 (see [docs/PHASE4_PLAN.md](docs/PHASE4_PLAN.md)):
-a JSON API on Spring Boot 4.2 with PostgreSQL 16. So far (milestones P4.1–P4.5) it has
+a JSON API on Spring Boot 4.2 with PostgreSQL 16. So far (milestones P4.1–P4.6) it has
 accounts, registration, login, sessions and the security log, water source and purity
-reports, the purity history, administration (accounts and the security log), and an import
-of desktop databases ([`import-sqlite`](#importing-a-desktop-database-server)). The desktop
+reports, the purity history, administration (accounts and the security log), an import
+of desktop databases ([`import-sqlite`](#importing-a-desktop-database-server)), and the
+files to run it for others ([Run your own server](#run-your-own-server)). The desktop
 app can use it (see [Using a server](#using-a-server)); the web client follows in a later
-milestone. **Nothing is deployed**: you can run it on your own computer, and hosting is
-decided later.
+milestone. **Nothing is deployed**: you can run it on your own computer or your own server,
+and hosting is decided later.
 
 ### Using a server
 
@@ -511,6 +512,7 @@ Everything is set with environment variables; secrets only ever come from the en
 | `CWC_TILE_HOST` | (none) | Map tile host allowed in the Content-Security-Policy (`img-src`), for the web client (P4.7) |
 | `CWC_OPENAPI_ENABLED` | `false` | Serve the OpenAPI document at `/v3/api-docs` |
 | `CWC_ADMIN_PASSWORD_FILE` | (none) | `create-admin` only: read the password from this file |
+| `CWC_SECRETS_DIR` | `/run/secrets` | Directory of settings as files (Docker secrets): a file named like a variable, e.g. `CWC_DB_PASSWORD`, holds its value (a trailing newline is ignored). A variable that is also set in the environment wins. Ignored if the directory does not exist. |
 
 Session lifetimes and request limits are Spring properties (pass them as `--name=value`
 or as environment variables with the dots made underscores and the dashes dropped, such as
@@ -526,6 +528,119 @@ events older than `cwc.security-log.retention-days` (environment variable
 `CWC_SECURITY_LOG_RETENTION_DAYS`, default 365, at least 30). That job is the only code that
 deletes from the security log, through the database function `security_log_retain`, which never
 deletes events younger than 30 days (see [Database roles](#database-roles)).
+
+### Run your own server
+
+`deploy/` has what you need to run the server for others: a container image, a Docker Compose
+stack with PostgreSQL 16 and [Caddy](https://caddyserver.com) for automatic HTTPS, a backup
+script and a restore guide, and examples for two hosting providers.
+
+> **Deploying is an owner action that needs your hosting account.** You need a machine or a
+> hosting provider account, a domain and its DNS, and you decide where the data lives. Nothing
+> in this repository deploys anything or pushes an image to a registry: CI only builds the
+> image and tries the stack inside its own job, then throws it away.
+
+**What you need:** a Linux machine with Docker Engine and a recent Docker Compose v2, a domain
+name whose DNS `A`/`AAAA` records point to it, and ports 80 and 443 reachable from the
+internet (Caddy gets the certificate from Let's Encrypt or ZeroSSL by itself).
+
+**Quick start.** Run every `docker compose` command in `deploy/`, where it finds `compose.yaml`
+and your `.env`:
+
+```sh
+git clone https://github.com/damare42/Clean-Water-Crowdsourcing.git
+cd Clean-Water-Crowdsourcing/deploy
+cp .env.example .env && chmod 600 .env
+# Fill in CWC_DOMAIN, CWC_ACME_EMAIL and three different passwords (openssl rand -base64 32).
+docker compose up -d --build
+docker compose ps                     # db and server "healthy", caddy "running"
+docker compose run --rm server create-admin --id admin --email you@example.org
+```
+
+Then, in the desktop app, choose **Connect to a server…** and enter `https://` and your domain.
+Compose refuses to start while the domain, the e-mail address or a password is missing; there
+are no default passwords.
+
+| Service | What it does |
+|---|---|
+| `db` | `postgres:16`, data in the volume `db-data`. On the first start (empty volume) `postgres-init/10-roles.sh` creates the migration role, the runtime role and the database ([Database roles](#database-roles)). Reachable only from the server. |
+| `server` | The image from `deploy/Dockerfile` (Temurin 21 JRE, non-root user, read-only file system). Migrates as the migration role and runs as the runtime role; no internet access. |
+| `caddy` | `caddy:2` with `deploy/Caddyfile`: the only service with published ports (80, 443). HTTPS for `CWC_DOMAIN`, HTTP redirected to HTTPS, `/actuator` not served to the internet. The server trusts `X-Forwarded-For` only from Caddy's fixed address. |
+| `backup` | Not started by `up`: `docker compose run --rm backup` makes a backup (below). |
+
+The settings in `deploy/.env` (the template is `deploy/.env.example`; git ignores `.env`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CWC_DOMAIN` | (required) | The public host name, e.g. `cwc.example.org` |
+| `CWC_ACME_EMAIL` | (required) | Your e-mail address for the certificate authority's notices |
+| `CWC_POSTGRES_PASSWORD` | (required) | The PostgreSQL superuser's password (first start and maintenance only) |
+| `CWC_DB_MIGRATION_PASSWORD` | (required) | The migration role's password |
+| `CWC_DB_PASSWORD` | (required) | The runtime role's password |
+| `CWC_DB_NAME` | `cwc` | Database name |
+| `CWC_DB_MIGRATION_USER` | `cwc_owner` | The migration role (owns the schema) |
+| `CWC_DB_USER` | `cwc_app` | The runtime role (the server connects as it) |
+| `CWC_SECURITY_LOG_RETENTION_DAYS` | `365` | As in [Configuration](#configuration) |
+| `CWC_BACKUP_KEEP` | `14` | Backups kept by `docker compose run --rm backup` |
+| `TZ` | `UTC` | The server's time zone (the nightly housekeeping runs at 03:17) |
+| `CWC_PROXY_SUBNET`, `CWC_PROXY_ADDRESS` | `172.30.80.0/24`, `172.30.80.10` | The internal network between Caddy and the server, and Caddy's address on it; change both only if the subnet clashes with yours |
+
+Compose sets the server's own variables ([Configuration](#configuration)) from these:
+`CWC_DB_URL`, `CWC_DB_USER`, `CWC_DB_MIGRATION_USER`, `CWC_TRUSTED_PROXIES` (Caddy's address)
+and `CWC_SECURE_COOKIES=true`. The two database passwords reach the server and the database
+as Docker secrets, files under `/run/secrets` ([`CWC_SECRETS_DIR`](#configuration)), not as
+environment variables.
+
+**Roles and passwords.** The init script runs only on the first start. Changing a password in
+`.env` later does not change it in the database: change it there too
+(`docker compose exec db psql -U postgres -c '\password cwc_app'`), then
+`docker compose up -d`. On a database you set up yourself, create the roles as in
+[Database roles](#database-roles).
+
+**Updates.** `git pull`, then `docker compose up -d --build`. The server applies new
+migrations as the migration role when it starts.
+
+**Importing a desktop database.** Mount the file read-only and run the command as your own
+user, so that the container can read it (the container's file system is read-only, `/tmp` is
+writable):
+
+```sh
+docker compose run --rm --user "$(id -u):$(id -g)" -v "$HOME/cwc.db:/import/cwc.db:ro" \
+  server import-sqlite /import/cwc.db --dry-run --on-conflict=rename
+```
+
+#### Backups
+
+`deploy/backup.sh` writes a `pg_dump` backup in custom format as the migration role, checks
+that `pg_restore` can read it, and then deletes all but the newest `CWC_BACKUP_KEEP`. It never
+takes a password on its command line. With Compose:
+
+```sh
+docker compose run --rm backup        # deploy/backups/cwc-cwc-<UTC time>.dump
+```
+
+Run it every night with cron, e.g. `17 2 * * * cd /srv/Clean-Water-Crowdsourcing/deploy && docker compose run --rm -T backup`,
+and copy `deploy/backups` to another machine: a backup on the same disk does not survive the
+disk. Without Docker, run the script with the PostgreSQL 16 client tools:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` | libpq's | The database (`PGDATABASE` required) and the migration role |
+| `CWC_BACKUP_PASSWORD_FILE` | (none) | A file holding only the password (e.g. a Docker secret); otherwise `~/.pgpass` or `PGPASSFILE` |
+| `CWC_BACKUP_DIR` | `./backups` | Where the backups go (created with mode 0700) |
+| `CWC_BACKUP_KEEP` | `14` | How many backups to keep |
+
+Restoring, into an empty database with the same two roles, and the checks afterwards:
+[deploy/RESTORE.md](deploy/RESTORE.md).
+
+#### Hosting examples
+
+`deploy/render.yaml` ([Render](https://render.com): a Docker web service and a managed
+PostgreSQL 16) and `deploy/fly.toml` ([Fly.io](https://fly.io)) are starting points, not
+tested deployments. Their comments say which variables and secrets you set in the provider's
+dashboard or CLI (never in the file), how to create the runtime role on a managed database
+(or run with one role, with the start-up warning, if the plan does not allow a second role),
+and what `CWC_TRUSTED_PROXIES` must be behind the provider's proxy. Review every value first.
 
 ### API
 
@@ -908,13 +1023,19 @@ cwc-desktop/                    The JavaFX desktop app (depends on cwc-core)
                                 against the SQLite implementation here); the remote client's
                                 contract tests replay server responses recorded in
                                 src/test/resources/server-api on a local stub server
+deploy/                         Run your own server: Dockerfile, compose.yaml (server, PostgreSQL,
+                                Caddy), Caddyfile, postgres-init/, .env.example, backup.sh,
+                                RESTORE.md, render.yaml and fly.toml examples
 tools/                          gen-zone-coordinates.py (regenerates the time-zone table),
                                 package.sh / smoke-test.sh (installers), make-icons.py
 docs/MODERNIZATION_PLAN.md      Modernization phases and status
 docs/PHASE4_PLAN.md             Phase 4 (shared server): decisions, architecture, milestones
 docs/api/openapi.json           Generated OpenAPI document of the server API
-.github/workflows/ci.yml        GitHub Actions: ./mvnw -B verify, and the server's integration
-                                tests against PostgreSQL 16, on push and pull request
+.github/workflows/ci.yml        GitHub Actions: ./mvnw -B verify, the server's integration
+                                tests against PostgreSQL 16 (two roles and one), and a gitleaks
+                                secret scan, on push and pull request
+.github/workflows/deploy-config.yml  GitHub Actions: builds the server image and tries the
+                                Compose stack (no push, no deploy), on changes to what goes in
 .github/workflows/release.yml   GitHub Actions: installers for all three systems; GitHub Release on v* tags
 LICENSE, THIRD-PARTY-NOTICES.md The project's MIT licence and the licences of bundled software
 cwc-desktop/src/packaging/      Installer icons and the OpenJFX licence and component notices

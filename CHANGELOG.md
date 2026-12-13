@@ -48,8 +48,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text-direction controls and zero-width spaces, or control characters), on the desktop and
   on the server; existing accounts with such names can still sign in, and the admin tables show
   the characters spelled out.
+- Deployment configuration (P4.6; nothing is deployed): two database roles, a migration role
+  that owns the schema and runs Flyway (`CWC_DB_MIGRATION_USER`, `CWC_DB_MIGRATION_PASSWORD`)
+  and a runtime role the server connects as, with only the privileges it uses (on the security
+  log: insert and read). Security log retention goes through the database function
+  `security_log_retain` (schema version 5), which never deletes events younger than 30 days.
+  With one role the server warns at start-up. Settings can also come from files
+  (`CWC_SECRETS_DIR`, default `/run/secrets`, for Docker secrets).
+- `deploy/`: a container image (`Dockerfile`), a Docker Compose stack with PostgreSQL 16 and
+  Caddy for automatic HTTPS, `backup.sh` (pg_dump with rotation) and a restore guide, and
+  Render and Fly.io examples. README: "Run your own server".
+- CI builds the image and starts the Compose stack's database and server (no push), and scans
+  the history for secrets with gitleaks.
 
 ### Changed
+- The security log keeps events for at least 30 days: `CWC_SECURITY_LOG_RETENTION_DAYS`
+  below 30 is refused at start-up (it was 1).
 - The admin API checks the Admin permission before it looks at the request's parameters, so
   every other account gets 403 (and a security log entry), never 400 or 404.
 - Changing the password on the server no longer records a "Login succeeded" event

@@ -923,6 +923,95 @@ two path changes:
 4. A secret scan of the repo is clean.
 5. "Deploy" is explicitly listed as an **owner action** that needs their hosting account.
 
+**Status: done** (commits P4.6a–P4.6f). Nothing is deployed; deploying stays an owner
+action (decision 4). Notes on how it was built:
+
+- **Two roles.** The migration role owns the database and the tables and runs Flyway; the
+  runtime role is what the server, `create-admin` and `import-sqlite` connect as.
+  `DatabaseRoles` (a `FlywayConfigurationCustomizer`) gives Flyway the migration credentials
+  (`CWC_DB_MIGRATION_USER`, `CWC_DB_MIGRATION_PASSWORD`) while the connection pool uses
+  `CWC_DB_USER`. Migrations never create roles (they belong to the cluster): the operator, the
+  Compose init script or the CI job does. In two-role mode a `CWC_DB_URL` with `user=` or
+  `password=` is refused, because pgjdbc would let the URL override both roles' credentials.
+- **Grants: a repeatable migration with a placeholder, not default privileges.**
+  `R__runtime_grants.sql` revokes everything from the runtime role (`${runtimeRole}`) and grants
+  the exact list below. Default privileges were not chosen: they apply per object type to
+  future objects only, so they cannot say "INSERT and SELECT on `security_log`, but UPDATE on
+  `accounts`", and they would hide the grants from review. Flyway includes placeholder values in
+  a repeatable migration's checksum (checked with Flyway 12.11), so the grants are applied again
+  whenever the file or the runtime role's name changes. An empty placeholder (one role) makes the
+  block a no-op. The grants are what the SQL in `server.persistence.jdbc` uses:
+  `accounts` S/I/U; `sessions`, `revoked_sessions`, `app_settings` S/I/U/D; `login_failures`
+  S/I/D; `security_log`, `source_reports`, `purity_reports`, `imports` S/I; `USAGE` on the
+  schema (no `CREATE`); `EXECUTE` on `security_log_retain`. Identity columns need no sequence
+  grant. No access to `flyway_schema_history`.
+- **Retention through a definer function** (`V5__security_log_retention.sql`):
+  `security_log_retain(cutoff timestamptz) returns bigint`, `SECURITY DEFINER`, owned by the
+  migration role, `SET search_path = pg_catalog, pg_temp`, the table schema-qualified,
+  `EXECUTE` revoked from `PUBLIC` and granted to the runtime role only. It refuses a null cutoff
+  and deletes only before `least(cutoff, now() - 30 days)`, so a future or too-recent cutoff
+  cannot empty the log; it returns the count. It turns the append-only trigger's switch
+  (`cwc.retention_job`) on for its own delete and off again: `ALTER FUNCTION ... SET` with a
+  custom setting needs a superuser. The runtime role can set that switch itself, but has no
+  `DELETE`, so it gains nothing (tested). `cwc.security-log.retention-days` now has a minimum
+  of 30 (was 1), matching the database's floor.
+- **Start-up check:** the server warns (never fails) when its role is a superuser, owns
+  `security_log` or holds `UPDATE`, `DELETE` or `TRUNCATE` on it.
+- **Tests.** `TestDatabase` keeps `CWC_TEST_DB_URL` (the owner) and adds two-role mode with
+  `CWC_TEST_DB_RUNTIME_USER`/`_PASSWORD` (Testcontainers always uses two roles); servers under
+  test, the commands and the repository ITs run as the runtime role. `DatabaseRolesIT` (5):
+  the runtime role cannot `UPDATE`, `DELETE`, `TRUNCATE`, delete after `set_config` of the
+  switch, disable or drop the triggers, alter, rename or drop the table, replace the trigger or
+  retention function, create tables or set `session_replication_role`, but can insert and read;
+  retention through the function works and leaves the switch off; only the owner and the
+  runtime role may execute the function (definer, pinned `search_path`); the runtime role's
+  table grants are exactly the list above; the start-up check warns only for a privileged role.
+  `SecurityLogRetentionIT` adds the 30-day floor (future cutoff, null cutoff).
+  `DatabaseRolesTest` (3, hermetic). CI runs the ITs twice (matrix: two roles, one role).
+- **Image** (`deploy/Dockerfile`): build stage `eclipse-temurin:17.0.16_8-jdk-noble` (the
+  project's release) with the wrapper and a BuildKit cache for `~/.m2`; run stage
+  `eclipse-temurin:21.0.8_9-jre-noble`, user `cwc` (uid 10001), only the jar (root-owned,
+  0444). `HEALTHCHECK` uses bash's `/dev/tcp` against `/actuator/health/liveness` (no curl);
+  run by hand against the jar: exit 0 when `UP`, 1 on a 404 or a closed port. `.dockerignore`
+  allows only the build files and the three modules (a copy of the context built offline: 3.2 MB,
+  one `cwc-server-*.jar`).
+- **Compose:** only Caddy publishes 80/443; the server and the database sit on internal
+  networks. Caddy has a fixed address on the proxy network, which is the server's
+  `CWC_TRUSTED_PROXIES`; Caddy itself trusts no forwarded headers, so a client cannot forge the
+  address. Passwords go from `deploy/.env` into Docker secrets (`environment:` sources); the
+  server reads them as files through `spring.config.import=optional:configtree:` (new
+  `CWC_SECRETS_DIR`), the init script and `backup.sh` read the files. A never-started service
+  with `${VAR:?}` makes Compose refuse missing passwords without printing them in
+  `docker compose config`. The database health check uses TCP, so the server waits for the init
+  script. The server's `/tmp` tmpfs allows exec because the SQLite driver of `import-sqlite`
+  loads its native library from there.
+- **Restore drill (acceptance 3), local PostgreSQL 16 cluster, scratch roles and database:**
+  the init script created the two roles and the database; the server jar (two roles, passwords
+  from secret files with trailing newlines) migrated V1–V5 and the grants; `create-admin` as
+  the runtime role; three users registered and 3 source and 2 purity reports filed (accounts,
+  source, purity, security log rows: 4, 3, 2, 6). `backup.sh` three times with
+  `CWC_BACKUP_KEEP=2` kept the newest two; wrong settings exit 2; run as the runtime role it
+  failed (no access to `flyway_schema_history`) and kept the old backups. Then the server was
+  stopped, the database dropped and created empty with the same grants, and the newest backup
+  restored as the migration role (`pg_restore --single-transaction`, password from a
+  `PGPASSFILE`): exit 0, counts 4, 3, 2, 6 again. After a restart (no migration, no role
+  warning) a restored user signed in and listed reports 1–3, the administrator's security log
+  showed the events, a new report was accepted (201), and `delete from security_log` as the
+  runtime role failed with "permission denied".
+- **Checks run here:** YAML (compose, Render, workflows) and TOML (Fly) parse; shellcheck 0.10.0
+  clean on `backup.sh` and the init script (also with `-o all`); gitleaks 8.28.0 (release
+  binary, SHA-256 checked) over the history and the working tree: no leaks.
+- **Only CI can prove** (no Docker in the development sandbox): the image build and the base
+  image tags, `docker compose config`, `caddy validate`, and the stack started from
+  `compose.yaml` (init script in the real image, secrets readable by the server's uid,
+  health checks, `create-admin` and a backup in containers). The workflow
+  `deploy-config.yml` does all of that on changes to the image's inputs or `deploy/`.
+- **Deviations:** the run image is a pinned patch tag of `eclipse-temurin:21-jre`, not the
+  floating tag (digest pinning is described in the Dockerfile); `render.yaml` lives in
+  `deploy/` (Render takes a Blueprint path); the CI job also starts the database and the server,
+  beyond `docker compose config`; the image workflow is path-filtered, so if it is ever made a
+  required check, pull requests that do not touch its paths would wait for it.
+
 ### P4.7 — Web client (later)
 
 **Proposed approach (confirm when P4.7 starts):**
