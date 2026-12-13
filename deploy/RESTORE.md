@@ -30,20 +30,21 @@ As the PostgreSQL superuser. With Docker Compose:
 `sudo -u postgres psql`.
 
 If the roles do not exist yet (a new server or cluster), create them first, with the
-passwords the server will use:
+passwords the server will use. With Docker Compose they are the files in `deploy/secrets`,
+which the `db` container sees under `/run/secrets`:
 
 ```sql
-\getenv owner_password CWC_DB_MIGRATION_PASSWORD
-\getenv app_password CWC_DB_PASSWORD
+\set owner_password `cat /run/secrets/db_migration_password`
+\set app_password `cat /run/secrets/db_password`
 create role cwc_owner login password :'owner_password';
 create role cwc_app login password :'app_password';
 ```
 
-`\getenv` reads the passwords from psql's environment, so they never appear in a command
-line or the shell history: export them first, and with Docker Compose pass them on with
-`docker compose exec -e CWC_DB_MIGRATION_PASSWORD -e CWC_DB_PASSWORD db psql -U postgres`.
-Or create the roles without a password and type them with `\password cwc_owner` and
-`\password cwc_app`.
+Without Docker, export the two passwords as `CWC_DB_MIGRATION_PASSWORD` and `CWC_DB_PASSWORD`
+and use `\getenv owner_password CWC_DB_MIGRATION_PASSWORD` and
+`\getenv app_password CWC_DB_PASSWORD` in place of the two `\set` lines. Either way the
+passwords never appear in a command line or the shell history. Or create the roles without a
+password and type them with `\password cwc_owner` and `\password cwc_app`.
 
 Then replace the database with an empty one, owned by the migration role, that only the two
 roles may connect to:
@@ -81,15 +82,21 @@ docker compose exec db sh -c \
 `--single-transaction` makes it all or nothing. Owners and the runtime role's grants are
 restored with the tables, so nothing else needs granting.
 
-## 4. Start the server and check
+## 4. Migrate, start the server and check
 
 ```sh
-docker compose start server caddy
+docker compose up -d
 ```
 
-The server's log must say `Schema "public" is up to date. No migration necessary.` (or apply
-newer migrations, if the backup is older than the server), and `Database roles: migrations as
-cwc_owner, the server as cwc_app`, with no warning about the database role. Then:
+This runs the `migrate` service first (it applies newer migrations if the backup is older than
+the server, and otherwise has nothing to do), then the server. Without Docker, run
+`java -jar cwc-server.jar migrate` with the migration role's settings, then the server with
+`CWC_DB_MIGRATIONS=external` ([README, "Database roles"](../README.md#database-roles)).
+
+The migrate log (`docker compose logs migrate`) must say `Database roles: migrations as
+cwc_owner, the server as cwc_app` and `Migrations done: the database schema is at version …`;
+the server's log `Database schema at version …; migrations run separately`, with no warning
+about the database role. Then:
 
 1. The server container is `healthy` (`docker compose ps`), and
    `curl -fsS https://<your domain>/api/v1/auth/csrf` answers with a token.

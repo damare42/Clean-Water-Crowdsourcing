@@ -1,16 +1,22 @@
 # Clean Water Crowdsourcing: the server, PostgreSQL 16 and Caddy (automatic HTTPS) on one host.
 #
 #   cd deploy
-#   cp .env.example .env      # then fill in the domain and the three passwords
+#   cp .env.example .env              # then fill in the domain and the e-mail address
+#   install -d -m 0700 secrets        # three passwords, one file each (README, "Run your own server")
+#   for name in postgres_password db_migration_password db_password; do
+#     (umask 022 && openssl rand -hex 32 > "secrets/$name")
+#   done
 #   docker compose up -d --build
 #   docker compose run --rm server create-admin --id admin --email you@example.org
 #
 # Run "docker compose" in this directory: it reads the settings from .env here.
 #
 # Only Caddy publishes ports (80 and 443). The server and the database sit on internal networks
-# without internet access. Passwords come from deploy/.env (never committed) and reach the
-# containers as Docker secrets (files under /run/secrets), not as environment variables.
-# See the README, "Run your own server". Nothing here is deployed anywhere by the repository.
+# without internet access. The passwords are files in deploy/secrets (never committed), mounted
+# as Docker secrets under /run/secrets, never environment variables. The "migrate" service runs
+# the migrations as the schema owner and exits; the long-running server never gets the owner's
+# password. See the README, "Run your own server". Nothing here is deployed anywhere by the
+# repository.
 
 name: cwc
 
@@ -45,32 +51,64 @@ services:
       start_period: 30s
     shm_size: 128mb
 
-  server:
-    build:
+  # Runs the migrations as the schema owner, then exits; the server starts only after it
+  # succeeded. "docker compose up" runs it again each time (nothing to do: it exits at once).
+  migrate:
+    build: &server-build
       context: ..
       dockerfile: deploy/Dockerfile
+    image: cwc-server:local
+    command: ["migrate"]
+    restart: "no"
+    environment:
+      CWC_DB_URL: jdbc:postgresql://db:5432/${CWC_DB_NAME:-cwc}
+      # Two roles (README, "Database roles"): the owner migrates and grants to CWC_DB_USER.
+      CWC_DB_MIGRATION_USER: ${CWC_DB_MIGRATION_USER:-cwc_owner}
+      CWC_DB_USER: ${CWC_DB_USER:-cwc_app}
+      TZ: ${TZ:-UTC}
+    secrets:
+      # Read as a property (spring.config.import configtree): the file name is the variable name.
+      - source: db_migration_password
+        target: CWC_DB_MIGRATION_PASSWORD
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - database
+    healthcheck:
+      disable: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  server:
+    build: *server-build
     image: cwc-server:local
     restart: unless-stopped
     environment:
       CWC_DB_URL: jdbc:postgresql://db:5432/${CWC_DB_NAME:-cwc}
-      # Two roles (README, "Database roles"): the owner migrates, the server runs as CWC_DB_USER.
-      CWC_DB_MIGRATION_USER: ${CWC_DB_MIGRATION_USER:-cwc_owner}
+      # The runtime role only. The migrate service has migrated; the server checks the schema
+      # version at start-up and refuses migration credentials (CWC_DB_MIGRATIONS=external).
       CWC_DB_USER: ${CWC_DB_USER:-cwc_app}
+      CWC_DB_MIGRATIONS: external
       # Only Caddy's fixed address on the proxy network may set X-Forwarded-For.
       CWC_TRUSTED_PROXIES: ${CWC_PROXY_ADDRESS:-172.30.80.10}
       CWC_SECURE_COOKIES: "true"
       CWC_SECURITY_LOG_RETENTION_DAYS: ${CWC_SECURITY_LOG_RETENTION_DAYS:-365}
       TZ: ${TZ:-UTC}
     secrets:
-      # Read as properties by the server (spring.config.import configtree): the file names are
-      # the variable names.
+      # Read as a property (spring.config.import configtree): the file name is the variable name.
       - source: db_password
         target: CWC_DB_PASSWORD
-      - source: db_migration_password
-        target: CWC_DB_MIGRATION_PASSWORD
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       - database
       - proxy
@@ -146,23 +184,21 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # Never started (its profile is never enabled): it only makes "docker compose" refuse to run
-  # until the passwords are set, without printing them in "docker compose config".
-  required-settings:
-    profiles: ["never"]
-    image: busybox
-    environment:
-      POSTGRES_PASSWORD: ${CWC_POSTGRES_PASSWORD:?Set CWC_POSTGRES_PASSWORD in deploy/.env (see deploy/.env.example)}
-      MIGRATION_PASSWORD: ${CWC_DB_MIGRATION_PASSWORD:?Set CWC_DB_MIGRATION_PASSWORD in deploy/.env (see deploy/.env.example)}
-      DB_PASSWORD: ${CWC_DB_PASSWORD:?Set CWC_DB_PASSWORD in deploy/.env (see deploy/.env.example)}
-
+# One file each, written by you (README, "Run your own server"): deploy/secrets is mode 0700, so
+# no other user of this machine can read the files, and the files are mode 0644, so that the
+# containers' users (postgres in db, uid 10001 in migrate and server) can read the ones mounted
+# into them. Docker mounts them with the host's owner and mode; 0600 would make them unreadable
+# for those users. Each container sees only the secrets listed for it.
 secrets:
+  # The PostgreSQL superuser (only for the first-start script and maintenance by hand).
   postgres_password:
-    environment: CWC_POSTGRES_PASSWORD
+    file: ./secrets/postgres_password
+  # The migration role, which owns the schema: db (first start), migrate and backup only.
   db_migration_password:
-    environment: CWC_DB_MIGRATION_PASSWORD
+    file: ./secrets/db_migration_password
+  # The runtime role the server connects as: db (first start) and server.
   db_password:
-    environment: CWC_DB_PASSWORD
+    file: ./secrets/db_password
 
 networks:
   # Caddy's way out (ACME certificates) and in (ports 80/443).

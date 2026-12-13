@@ -11,18 +11,33 @@
 #   CWC_TRUSTED_PROXIES        the address range Render's proxy connects from, so that rate
 #                              limits and the security log see the real client address
 #                              (check Render's documentation; empty = the proxy's address)
-# Filled in by Render from the database below:
-#   CWC_DB_MIGRATION_USER, CWC_DB_MIGRATION_PASSWORD (the database's own user owns the schema)
 #
-# Database roles (README, "Database roles"): Render creates one user, which owns the database
-# and runs the migrations. Create the runtime role once, before the first deploy, with psql
-# and the database's external connection string (from the dashboard):
+# Database roles (README, "Database roles"): Render creates one user (cwc_owner below), which
+# owns the database and runs the migrations. Create the runtime role once, before the first
+# deploy, with psql and the database's external connection string (from the dashboard; allow
+# your address in ipAllowList below for as long as you need it):
 #   create role cwc_app login password '<a long random password>';
 #   grant connect on database cwc to cwc_app;
-# If your plan does not allow creating roles, leave CWC_DB_MIGRATION_USER and
-# CWC_DB_MIGRATION_PASSWORD unset and set CWC_DB_USER/CWC_DB_PASSWORD to the database's user:
-# the server then runs with one role and warns that the security log is only protected against
-# accidents.
+#
+# Migrations (CWC_DB_MIGRATIONS=external): the web service never gets the owner's password,
+# because the owner could drop the security log's protection. Before the first deploy and
+# before every deploy of a newer version, run the migrations from your own machine, with the
+# image built from the same commit and the external connection (password typed, not in argv):
+#   docker build -f deploy/Dockerfile -t cwc-server:local .
+#   read -rs CWC_DB_MIGRATION_PASSWORD && export CWC_DB_MIGRATION_PASSWORD
+#   docker run --rm -e CWC_DB_MIGRATION_PASSWORD \
+#     -e CWC_DB_URL='jdbc:postgresql://<external host>:5432/cwc?sslmode=require' \
+#     -e CWC_DB_USER=cwc_app -e CWC_DB_MIGRATION_USER=cwc_owner cwc-server:local migrate
+# then deploy (autoDeploy is off). A server whose schema is behind refuses to start and says
+# which versions are missing. Simpler but weaker: remove CWC_DB_MIGRATIONS and give the service
+# CWC_DB_MIGRATION_USER and CWC_DB_MIGRATION_PASSWORD (e.g. fromDatabase user and password):
+# the server then migrates when it starts, but holds the owner's password, so code running in
+# it could reach the owner's rights. (A preDeployCommand would not help: it sees the same
+# environment as the service.)
+#
+# If your plan does not allow creating roles: one role, the database's user, as CWC_DB_USER and
+# CWC_DB_PASSWORD, no CWC_DB_MIGRATIONS; the server then warns that the security log is only
+# protected against accidents.
 #
 # Backups: Render's managed PostgreSQL has its own backups; deploy/backup.sh works too, from any
 # machine with pg_dump 16 and access to the external connection string.
@@ -43,20 +58,14 @@ services:
         value: "10000"
       - key: CWC_SECURE_COOKIES
         value: "true"
+      - key: CWC_DB_MIGRATIONS
+        value: external
       - key: CWC_DB_URL
         sync: false
       - key: CWC_DB_USER
         value: cwc_app
       - key: CWC_DB_PASSWORD
         sync: false
-      - key: CWC_DB_MIGRATION_USER
-        fromDatabase:
-          name: cwc-db
-          property: user
-      - key: CWC_DB_MIGRATION_PASSWORD
-        fromDatabase:
-          name: cwc-db
-          property: password
       - key: CWC_TRUSTED_PROXIES
         sync: false
 
@@ -68,5 +77,5 @@ databases:
     region: frankfurt
     postgresMajorVersion: "16"
     # No access from the internet; the server reaches it over Render's private network. Add
-    # your own address here only while you create the runtime role or run a backup.
+    # your own address here only while you create the runtime role, migrate or back up.
     ipAllowList: []

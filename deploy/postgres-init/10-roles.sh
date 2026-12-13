@@ -2,10 +2,11 @@
 # Runs once, when the postgres container starts with an empty data volume (the image runs every
 # script in /docker-entrypoint-initdb.d as the superuser). Creates the two roles of the README's
 # "Database roles" and the database, owned by the migration role. The tables and grants come
-# from the server's migrations when it starts.
+# from the migrations (the migrate service).
 #
-# Passwords are read from Docker secrets and handed to psql through its environment (\getenv),
-# then quoted by psql (:'name'), so they never appear in a command line or in the logs.
+# Passwords are read from Docker secrets (deploy/secrets) and handed to psql through its
+# environment (\getenv), then quoted by psql (:'name'), so they never appear in a command line
+# or in the logs.
 set -euo pipefail
 
 # Set by deploy/compose.yaml (and POSTGRES_USER by the image).
@@ -13,8 +14,8 @@ set -euo pipefail
 
 read_secret() {
     local file="${CWC_SECRETS_DIR:-/run/secrets}/$1"
-    if [[ ! -s "$file" ]]; then
-        echo "10-roles.sh: the secret $1 is missing or empty" >&2
+    if [[ ! -f "$file" || ! -s "$file" ]]; then
+        echo "10-roles.sh: the secret $1 is missing or empty (deploy/secrets/$1, README \"Run your own server\")" >&2
         exit 1
     fi
     local value
