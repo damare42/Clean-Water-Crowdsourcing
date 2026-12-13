@@ -890,6 +890,11 @@ two path changes:
   (`--dry-run` wrote no rows, the import wrote 5 accounts, 8 reports, 1 `imports` row and 1 event,
   the repeat was refused), then the desktop app in server mode signed in as alice and as root
   with their desktop passwords and saw the imported reports and accounts (dave still banned).
+- **Open follow-up:** the stale-copy sweep checks each `cwc-import-*` folder by path and then
+  lists it by path again. In a temp folder that is world-writable without the sticky bit (a
+  misconfiguration), another user could swap in a symlink in between. Harden it with a
+  `SecureDirectoryStream` (check and delete relative to the opened folder), or skip the sweep
+  when the temp folder lacks the sticky bit.
 
 ### P4.6 — Deployment configuration (nothing deployed)
 
