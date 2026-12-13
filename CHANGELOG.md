@@ -55,8 +55,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `security_log_retain` (schema version 5), which never deletes events younger than 30 days.
   With one role the server warns at start-up. Settings can also come from files
   (`CWC_SECRETS_DIR`, default `/run/secrets`, for Docker secrets).
-- `deploy/`: a container image (`Dockerfile`), a Docker Compose stack with PostgreSQL 16 and
-  Caddy for automatic HTTPS, `backup.sh` (pg_dump with rotation) and a restore guide, and
+- Server command `migrate` (migrates the schema and exits) and `CWC_DB_MIGRATIONS=external`,
+  with which the server runs no migrations, refuses the migration role's credentials and
+  refuses to start while the schema is not up to date. Changing `CWC_DB_USER` takes the former
+  runtime role's privileges away.
+- `deploy/`: a container image (`Dockerfile`), a Docker Compose stack with PostgreSQL 16, a
+  one-shot migrate service and Caddy for automatic HTTPS (passwords as files in
+  `deploy/secrets`), `backup.sh` (pg_dump with rotation) and a restore guide, and
   Render and Fly.io examples. README: "Run your own server".
 - CI builds the image and starts the Compose stack's database and server (no push), and scans
   the history for secrets with gitleaks.

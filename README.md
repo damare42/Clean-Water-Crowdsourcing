@@ -357,20 +357,22 @@ security log: fine on your own computer. A server that others use should run wit
 In production the database has two roles:
 
 - a **migration role** that owns the database and every table and runs the Flyway migrations
-  at start-up (`CWC_DB_MIGRATION_USER`, `CWC_DB_MIGRATION_PASSWORD`);
+  (`CWC_DB_MIGRATION_USER`, `CWC_DB_MIGRATION_PASSWORD`);
 - a **runtime role** that the server connects as (`CWC_DB_USER`, `CWC_DB_PASSWORD`). It gets
   exactly the privileges the server's SQL needs, from the repeatable migration
   `R__runtime_grants.sql`: `SELECT` and `INSERT` on the reports, imports and **security log**
-  (no `UPDATE`, `DELETE` or `TRUNCATE` there), `UPDATE` on accounts (deletes are soft),
-  `DELETE` only on sessions, revocations, login failures and settings, and no right to create
-  anything. It cannot change or delete log events, drop or disable the log's triggers, or alter
-  any table.
+  (no `UPDATE`, `DELETE` or `TRUNCATE` there, and on the log `INSERT` on every column but the
+  `id`, so the ids always show the real order in which events were written), `UPDATE` on
+  accounts (deletes are soft), `DELETE` only on sessions, revocations, login failures and
+  settings, `SELECT` on Flyway's schema history, and no right to create anything. It cannot
+  change or delete log events, drop or disable the log's triggers, or alter any table.
 
 Old security log events are deleted by the nightly job through the function
 `security_log_retain(cutoff)`, which runs with the migration role's rights
 (`SECURITY DEFINER`, `search_path` pinned, callable only by the runtime role). It never
 deletes events younger than 30 days, whatever cutoff it is given, so even someone holding the
-runtime role's password cannot empty the log.
+runtime role's password cannot empty the log. (It can still write new, false events, with any
+time stamp; their ids give such back-dated events away.)
 
 Roles belong to the whole PostgreSQL cluster, so the migrations do not create them; create
 them once (the Docker Compose setup does it for you, see [Run your own server](#run-your-own-server)):
@@ -380,18 +382,50 @@ sudo -u postgres psql \
   -c "create role cwc_owner login password 'choose-an-owner-password'" \
   -c "create role cwc_app login password 'choose-an-app-password'" \
   -c "create database cwc owner cwc_owner"
-export CWC_DB_URL=jdbc:postgresql://localhost:5432/cwc
-export CWC_DB_MIGRATION_USER=cwc_owner CWC_DB_MIGRATION_PASSWORD='choose-an-owner-password'
-export CWC_DB_USER=cwc_app CWC_DB_PASSWORD='choose-an-app-password'
-java -jar cwc-server/target/cwc-server-1.0.1-SNAPSHOT.jar
 ```
 
-The grants are applied (again) whenever the runtime role's name or the grants file changes. In
-this mode `CWC_DB_URL` must not contain `user=` or `password=`. The `create-admin` and
-`import-sqlite` commands take the same variables and also run as the runtime role. Without
+**Migrations as a separate step (recommended).** Whoever runs the migrations holds the owner's
+password, and the owner could drop the log's triggers. So run them with the `migrate` command,
+which migrates and exits, and start the server with `CWC_DB_MIGRATIONS=external` and without
+the owner's credentials: it then only checks at start-up that the schema is up to date, and
+refuses to start (naming the missing versions) if it is not, or if it is given
+`CWC_DB_MIGRATION_USER` or `CWC_DB_MIGRATION_PASSWORD`:
+
+```sh
+export CWC_DB_URL=jdbc:postgresql://localhost:5432/cwc CWC_DB_USER=cwc_app
+CWC_DB_MIGRATION_USER=cwc_owner CWC_DB_MIGRATION_PASSWORD='choose-an-owner-password' \
+  java -jar cwc-server/target/cwc-server-1.0.1-SNAPSHOT.jar migrate
+CWC_DB_PASSWORD='choose-an-app-password' CWC_DB_MIGRATIONS=external \
+  java -jar cwc-server/target/cwc-server-1.0.1-SNAPSHOT.jar
+```
+
+Run `migrate` again after every server upgrade, before starting the new server (the Compose
+setup does both). `migrate` needs `CWC_DB_USER` (the name only, to grant to it) but not its
+password. With the default `CWC_DB_MIGRATIONS=on-start`, the server migrates itself when it
+starts, as the migration role: simpler, but then the server process holds the owner's password,
+and code running in it could reach the owner's rights.
+
+The grants are applied (again) whenever the runtime role's name or the grants file changes. With
+two roles `CWC_DB_URL` must not contain `user=` or `password=`. The `create-admin` and
+`import-sqlite` commands take the server's variables and also run as the runtime role. Without
 `CWC_DB_MIGRATION_USER` one role does everything (local development), and the server warns at
 start-up whenever its role could change the security log (it owns the table, is a superuser,
 or has `UPDATE`, `DELETE` or `TRUNCATE` on it).
+
+**Changing the runtime role.** When `CWC_DB_USER` names a new role, the next migration run
+grants to it and takes every privilege on the application's tables and functions away from the
+former runtime role (any role, other than the owner and superusers, that may execute
+`security_log_retain`); grants you gave other roles yourself are kept. Going back to a single
+role grants and revokes nothing, so then revoke the former runtime role's rights yourself, as
+the owner (`psql -U cwc_owner -d cwc`), and drop it if it is no longer needed:
+
+```sql
+revoke all on all tables in schema public from cwc_app;
+revoke all on all sequences in schema public from cwc_app;
+revoke all on all functions in schema public from cwc_app;
+revoke all on schema public from cwc_app;
+-- then, as a superuser: drop role cwc_app;
+```
 
 ### Creating the first administrator (server)
 
@@ -505,6 +539,7 @@ Everything is set with environment variables; secrets only ever come from the en
 | `CWC_DB_URL` | (required) | JDBC URL of the PostgreSQL 16 database, e.g. `jdbc:postgresql://localhost:5432/cwc` |
 | `CWC_DB_USER`, `CWC_DB_PASSWORD` | (none) | The role the server connects as (the runtime role) and its password |
 | `CWC_DB_MIGRATION_USER`, `CWC_DB_MIGRATION_PASSWORD` | (none) | The schema owner that runs the migrations; set them to run with two roles ([Database roles](#database-roles)). Without them `CWC_DB_USER` does both. |
+| `CWC_DB_MIGRATIONS` | `on-start` | `on-start`: the server (and each command) migrates when it starts. `external`: it does not; run `java -jar cwc-server.jar migrate` first, and do not give the server `CWC_DB_MIGRATION_*`: it refuses them, and refuses to start while the schema is not up to date ([Database roles](#database-roles)). |
 | `CWC_SECURITY_LOG_RETENTION_DAYS` | `365` | Days the security log keeps events (at least 30) |
 | `CWC_PORT` | `8080` | HTTP port |
 | `CWC_TRUSTED_PROXIES` | (none) | Comma-separated IP addresses or CIDR ranges of reverse proxies whose `X-Forwarded-For` is trusted for the client address (rate limits, security log). Without it the connection's address is used. |
@@ -550,21 +585,26 @@ and your `.env`:
 ```sh
 git clone https://github.com/damare42/Clean-Water-Crowdsourcing.git
 cd Clean-Water-Crowdsourcing/deploy
-cp .env.example .env && chmod 600 .env
-# Fill in CWC_DOMAIN, CWC_ACME_EMAIL and three different passwords (openssl rand -base64 32).
+cp .env.example .env && chmod 600 .env     # then fill in CWC_DOMAIN and CWC_ACME_EMAIL
+# Three different random passwords, one file each (see "Passwords" below for the modes).
+install -d -m 0700 secrets
+for name in postgres_password db_migration_password db_password; do
+  (umask 022 && openssl rand -hex 32 > "secrets/$name")
+done
 docker compose up -d --build
-docker compose ps                     # db and server "healthy", caddy "running"
+docker compose ps --all     # db and server "healthy", migrate "Exited (0)", caddy "running"
 docker compose run --rm server create-admin --id admin --email you@example.org
 ```
 
 Then, in the desktop app, choose **Connect to a server…** and enter `https://` and your domain.
-Compose refuses to start while the domain, the e-mail address or a password is missing; there
-are no default passwords.
+Compose refuses to start while the domain or the e-mail address is missing; there are no
+default passwords, and the database refuses to initialise without the password files.
 
 | Service | What it does |
 |---|---|
 | `db` | `postgres:16`, data in the volume `db-data`. On the first start (empty volume) `postgres-init/10-roles.sh` creates the migration role, the runtime role and the database ([Database roles](#database-roles)). Reachable only from the server. |
-| `server` | The image from `deploy/Dockerfile` (Temurin 21 JRE, non-root user, read-only file system). Migrates as the migration role and runs as the runtime role; no internet access. |
+| `migrate` | The server image with the command `migrate`: applies the migrations as the migration role, then exits. Runs on every `docker compose up`; the server starts only after it succeeded. |
+| `server` | The image from `deploy/Dockerfile` (Temurin 21 JRE, non-root user, read-only file system), as the runtime role with `CWC_DB_MIGRATIONS=external`: it never gets the migration role's password, and refuses to start while the schema is not up to date. No internet access. |
 | `caddy` | `caddy:2` with `deploy/Caddyfile`: the only service with published ports (80, 443). HTTPS for `CWC_DOMAIN`, HTTP redirected to HTTPS, `/actuator` not served to the internet. The server trusts `X-Forwarded-For` only from Caddy's fixed address. |
 | `backup` | Not started by `up`: `docker compose run --rm backup` makes a backup (below). |
 
@@ -574,9 +614,6 @@ The settings in `deploy/.env` (the template is `deploy/.env.example`; git ignore
 |---|---|---|
 | `CWC_DOMAIN` | (required) | The public host name, e.g. `cwc.example.org` |
 | `CWC_ACME_EMAIL` | (required) | Your e-mail address for the certificate authority's notices |
-| `CWC_POSTGRES_PASSWORD` | (required) | The PostgreSQL superuser's password (first start and maintenance only) |
-| `CWC_DB_MIGRATION_PASSWORD` | (required) | The migration role's password |
-| `CWC_DB_PASSWORD` | (required) | The runtime role's password |
 | `CWC_DB_NAME` | `cwc` | Database name |
 | `CWC_DB_MIGRATION_USER` | `cwc_owner` | The migration role (owns the schema) |
 | `CWC_DB_USER` | `cwc_app` | The runtime role (the server connects as it) |
@@ -586,19 +623,34 @@ The settings in `deploy/.env` (the template is `deploy/.env.example`; git ignore
 | `CWC_PROXY_SUBNET`, `CWC_PROXY_ADDRESS` | `172.30.80.0/24`, `172.30.80.10` | The internal network between Caddy and the server, and Caddy's address on it; change both only if the subnet clashes with yours |
 
 Compose sets the server's own variables ([Configuration](#configuration)) from these:
-`CWC_DB_URL`, `CWC_DB_USER`, `CWC_DB_MIGRATION_USER`, `CWC_TRUSTED_PROXIES` (Caddy's address)
-and `CWC_SECURE_COOKIES=true`. The two database passwords reach the server and the database
-as Docker secrets, files under `/run/secrets` ([`CWC_SECRETS_DIR`](#configuration)), not as
-environment variables.
+`CWC_DB_URL`, `CWC_DB_USER`, `CWC_DB_MIGRATIONS=external`, `CWC_TRUSTED_PROXIES` (Caddy's
+address) and `CWC_SECURE_COOKIES=true`; the migrate service gets `CWC_DB_MIGRATION_USER`.
 
-**Roles and passwords.** The init script runs only on the first start. Changing a password in
-`.env` later does not change it in the database: change it there too
+**Passwords.** They are files in `deploy/secrets` (git ignores the folder), never variables:
+
+| File | Password of | Mounted into |
+|---|---|---|
+| `postgres_password` | the PostgreSQL superuser (first start and maintenance only) | `db` |
+| `db_migration_password` | the migration role (`CWC_DB_MIGRATION_USER`) | `db` (first start), `migrate`, `backup` |
+| `db_password` | the runtime role (`CWC_DB_USER`) | `db` (first start), `server` |
+
+Docker mounts each file under `/run/secrets` in the containers listed, with the owner and mode
+it has on this machine; the server reads its file as a setting ([`CWC_SECRETS_DIR`](#configuration)).
+The containers run as different users (`postgres` in `db`, uid 10001 in `migrate` and
+`server`), so the files must be readable for all (mode 0644), and the folder keeps them private
+on this machine (mode 0700: only you, and root, can reach them). The trade-off: inside a
+container, every process can read the secrets mounted into it, which is why each container gets
+only the ones it needs. If your setup gives the containers' users their own group, mode 0640
+with that group works too. Mode 0600 does not: the containers could not read the files.
+
+**Roles and passwords.** The init script runs only on the first start. Changing a password file
+later does not change it in the database: change it there too
 (`docker compose exec db psql -U postgres -c '\password cwc_app'`), then
 `docker compose up -d`. On a database you set up yourself, create the roles as in
 [Database roles](#database-roles).
 
-**Updates.** `git pull`, then `docker compose up -d --build`. The server applies new
-migrations as the migration role when it starts.
+**Updates.** `git pull`, then `docker compose up -d --build`: the migrate service applies the
+new migrations before the new server starts.
 
 **Importing a desktop database.** Mount the file read-only and run the command as your own
 user, so that the container can read it (the container's file system is read-only, `/tmp` is
@@ -640,7 +692,9 @@ PostgreSQL 16) and `deploy/fly.toml` ([Fly.io](https://fly.io)) are starting poi
 tested deployments. Their comments say which variables and secrets you set in the provider's
 dashboard or CLI (never in the file), how to create the runtime role on a managed database
 (or run with one role, with the start-up warning, if the plan does not allow a second role),
-and what `CWC_TRUSTED_PROXIES` must be behind the provider's proxy. Review every value first.
+how to run `migrate` from your own machine before a deploy so that the provider never holds
+the owner's password (and the simpler, weaker alternative), and what `CWC_TRUSTED_PROXIES` must
+be behind the provider's proxy. Review every value first.
 
 ### API
 
@@ -990,7 +1044,7 @@ cwc-core/                       Plain Java (java.base and java.logging only), sh
 cwc-server/                     The shared server (Spring Boot; depends on cwc-core, never on cwc-desktop;
                                 only its tests use cwc-desktop's persistence code, to write
                                 desktop databases for the import tests)
-  src/main/java/server/         ServerApplication (also runs create-admin and import-sqlite);
+  src/main/java/server/         ServerApplication (also runs create-admin, import-sqlite, migrate);
                                 auth (sessions, tokens, password change), web (API controllers,
                                 security filters and headers, errors, rate limits), persistence
                                 (PostgreSQL repositories), importer (desktop database import),

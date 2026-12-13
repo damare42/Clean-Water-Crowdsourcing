@@ -923,8 +923,8 @@ two path changes:
 4. A secret scan of the repo is clean.
 5. "Deploy" is explicitly listed as an **owner action** that needs their hosting account.
 
-**Status: done** (commits P4.6a–P4.6f). Nothing is deployed; deploying stays an owner
-action (decision 4). Notes on how it was built:
+**Status: done** (commits P4.6a–P4.6f; review fixes P4.6g–). Nothing is deployed; deploying
+stays an owner action (decision 4). Notes on how it was built:
 
 - **Two roles.** The migration role owns the database and the tables and runs Flyway; the
   runtime role is what the server, `create-admin` and `import-sqlite` connect as.
@@ -933,6 +933,25 @@ action (decision 4). Notes on how it was built:
   `CWC_DB_USER`. Migrations never create roles (they belong to the cluster): the operator, the
   Compose init script or the CI job does. In two-role mode a `CWC_DB_URL` with `user=` or
   `password=` is refused, because pgjdbc would let the URL override both roles' credentials.
+- **Migrations as a separate step** (review fix P4.6g). Whoever migrates holds the owner's
+  password, and the owner can drop the log's triggers, so a server that migrates itself would
+  carry that password. `java -jar cwc-server.jar migrate` migrates (as the migration role, or
+  the single role) and exits; it never connects as the runtime role and does not need its
+  password. `CWC_DB_MIGRATIONS=external` (default `on-start`) makes the server run no
+  migrations: it refuses `CWC_DB_MIGRATION_USER`/`_PASSWORD`, and its Flyway step
+  (`DatabaseRoles` is also the `FlywayMigrationStrategy`) only reads `flyway info` as the
+  runtime role, which has `SELECT` on the schema history, and refuses to start, naming the
+  versions, while any known migration is pending, outdated or failed (newer ones from a newer
+  server are fine). For the repeatable grants migration to have the same checksum in the
+  migrate step and in the server's check, the `runtimeRole` placeholder is now always
+  `CWC_DB_USER`, also with one role (the migration then sees the owner and grants nothing).
+  Compose runs a `migrate` service (`service_completed_successfully` before the server); the
+  Render and Fly examples run `migrate` from the operator's machine before a deploy, because
+  both providers give every secret to the whole service, and describe the simpler on-start
+  alternative and its risk. `MigrateCommandIT` (3): an unmigrated schema is refused, `migrate`
+  without the runtime password brings it to the latest version, the server then starts, and
+  refuses again when a version is missing from the history; migration credentials are refused;
+  `migrate` takes no arguments.
 - **Grants: a repeatable migration with a placeholder, not default privileges.**
   `R__runtime_grants.sql` revokes everything from the runtime role (`${runtimeRole}`) and grants
   the exact list below. Default privileges were not chosen: they apply per object type to
@@ -942,9 +961,18 @@ action (decision 4). Notes on how it was built:
   whenever the file or the runtime role's name changes. An empty placeholder (one role) makes the
   block a no-op. The grants are what the SQL in `server.persistence.jdbc` uses:
   `accounts` S/I/U; `sessions`, `revoked_sessions`, `app_settings` S/I/U/D; `login_failures`
-  S/I/D; `security_log`, `source_reports`, `purity_reports`, `imports` S/I; `USAGE` on the
-  schema (no `CREATE`); `EXECUTE` on `security_log_retain`. Identity columns need no sequence
-  grant. No access to `flyway_schema_history`.
+  S/I/D; `source_reports`, `purity_reports`, `imports` S/I; `security_log` S and I on every
+  column except `id` (review fix: no `overriding system value`, so ids keep the true order of
+  insertion; the server sets `occurred_at` from its clock, so the runtime role can still write
+  a back-dated event, which its id gives away); `USAGE` on the schema (no `CREATE`); `EXECUTE`
+  on `security_log_retain`; `SELECT` on `flyway_schema_history` (for the external-migrations
+  check). Identity columns need no sequence grant.
+- **A former runtime role** (review fix): when `CWC_DB_USER` changes, the grants migration
+  revokes everything in the schema from every role that may execute `security_log_retain`
+  other than the function's owner, the new runtime role and superusers. Only this migration
+  grants that function (`PUBLIC` has no `EXECUTE`), so this finds exactly the former runtime
+  roles and leaves the operator's own grants to other roles alone. With one role the migration
+  grants and revokes nothing; the README gives the SQL to revoke by hand.
 - **Retention through a definer function** (`V5__security_log_retention.sql`):
   `security_log_retain(cutoff timestamptz) returns bigint`, `SECURITY DEFINER`, owned by the
   migration role, `SET search_path = pg_catalog, pg_temp`, the table schema-qualified,
@@ -967,7 +995,11 @@ action (decision 4). Notes on how it was built:
   runtime role may execute the function (definer, pinned `search_path`); the runtime role's
   table grants are exactly the list above; the start-up check warns only for a privileged role.
   `SecurityLogRetentionIT` adds the 30-day floor (future cutoff, null cutoff).
-  `DatabaseRolesTest` (3, hermetic). CI runs the ITs twice (matrix: two roles, one role).
+  `DatabaseRolesTest` (4, hermetic). CI runs the ITs twice (matrix: two roles, one role).
+  Review fixes added to `DatabaseRolesIT` (now 6): choosing the id is refused, the column
+  grants, read-only schema history, and a former runtime role losing everything while a role
+  with the operator's own grant keeps it (predefined roles stand in for both, as the owner may
+  not create roles).
 - **Image** (`deploy/Dockerfile`): build stage `eclipse-temurin:17.0.16_8-jdk-noble` (the
   project's release) with the wrapper and a BuildKit cache for `~/.m2`; run stage
   `eclipse-temurin:21.0.8_9-jre-noble`, user `cwc` (uid 10001), only the jar (root-owned,
@@ -978,12 +1010,14 @@ action (decision 4). Notes on how it was built:
 - **Compose:** only Caddy publishes 80/443; the server and the database sit on internal
   networks. Caddy has a fixed address on the proxy network, which is the server's
   `CWC_TRUSTED_PROXIES`; Caddy itself trusts no forwarded headers, so a client cannot forge the
-  address. Passwords go from `deploy/.env` into Docker secrets (`environment:` sources); the
-  server reads them as files through `spring.config.import=optional:configtree:` (new
-  `CWC_SECRETS_DIR`), the init script and `backup.sh` read the files. A never-started service
-  with `${VAR:?}` makes Compose refuse missing passwords without printing them in
-  `docker compose config`. The database health check uses TCP, so the server waits for the init
-  script. The server's `/tmp` tmpfs allows exec because the SQLite driver of `import-sqlite`
+  address. Passwords are files in `deploy/secrets` (git-ignored), mounted as Docker secrets
+  (`file:` sources; review fix: Compose refuses `environment:`-sourced secrets for a
+  `read_only` service). Compose bind-mounts them with the host's owner and mode, and three
+  container users read them (`postgres`, uid 10001, root in `backup`), so the folder is 0700 and
+  the files 0644; each container mounts only the secrets it needs (the server: the runtime
+  role's only). The server reads its file through `spring.config.import=optional:configtree:`
+  (new `CWC_SECRETS_DIR`); the init script and `backup.sh` read theirs. The database health
+  check uses TCP, so nothing starts before the init script is done. The server's `/tmp` tmpfs allows exec because the SQLite driver of `import-sqlite`
   loads its native library from there.
 - **Restore drill (acceptance 3), local PostgreSQL 16 cluster, scratch roles and database:**
   the init script created the two roles and the database; the server jar (two roles, passwords
@@ -998,6 +1032,17 @@ action (decision 4). Notes on how it was built:
   warning) a restored user signed in and listed reports 1–3, the administrator's security log
   showed the events, a new report was accepted (201), and `delete from security_log` as the
   runtime role failed with "permission denied".
+  **Re-run after the review fixes** (migrate as a separate step, secret files 0644 in a 0700
+  folder): the init script read the files; a server with `CWC_DB_MIGRATIONS=external` refused
+  the empty database ("version 1 … is not applied"); `migrate`, without the runtime role's
+  password, applied V1–V5 and the grants; the server then started ("Database schema at
+  version 5"), `create-admin` ran as the runtime role, two users registered and 3 source and 2
+  purity reports were filed (counts 3, 3, 2, 4). The backup as the migration role worked, as
+  the runtime role it failed ("permission denied for sequence"). After drop, empty database
+  and `pg_restore --single-transaction`: the same counts; `migrate` found nothing to do, the
+  server started, a restored user listed reports 1–3, the administrator saw 6 events, a new
+  report got 201, and as the runtime role both `delete from security_log` and an insert with
+  `overriding system value` failed with "permission denied".
 - **Checks run here:** YAML (compose, Render, workflows) and TOML (Fly) parse; shellcheck 0.10.0
   clean on `backup.sh` and the init script (also with `-o all`); gitleaks 8.28.0 (release
   binary, SHA-256 checked) over the history and the working tree: no leaks.
