@@ -1,0 +1,36 @@
+# Caddy in front of the Clean Water Crowdsourcing server (deploy/compose.yaml). Caddy gets and
+# renews the HTTPS certificate for CWC_DOMAIN by itself (Let's Encrypt or ZeroSSL), redirects
+# http:// to https://, and passes requests to the server on the internal proxy network.
+{
+	email {$CWC_ACME_EMAIL}
+	# The admin API stays inside the container (the default, said explicitly).
+	admin localhost:2019
+}
+
+{$CWC_DOMAIN} {
+	# The server's own health endpoints are for the container's health check, not the internet.
+	@actuator path /actuator /actuator/*
+	respond @actuator 404
+
+	# The API takes JSON bodies of at most 16 KB; refuse much larger ones here already.
+	request_body {
+		max_size 64KB
+	}
+
+	encode zstd gzip
+
+	# Caddy replaces any X-Forwarded-For a client sends (it trusts no proxy in front of it), so
+	# the server, which trusts only Caddy's address (CWC_TRUSTED_PROXIES), sees the real client.
+	reverse_proxy server:8080 {
+		health_uri /actuator/health/readiness
+		health_interval 30s
+	}
+
+	# The server sets its own security headers (CSP, HSTS, X-Frame-Options, ...).
+	header -Server
+
+	log {
+		output stdout
+		format json
+	}
+}

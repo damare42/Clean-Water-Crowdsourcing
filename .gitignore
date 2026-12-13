@@ -12,3 +12,9 @@ target/
 
 # Local databases
 *.db
+
+# Deployment secrets (deploy/.env.example is the committed template)
+deploy/.env
+deploy/*.env
+!deploy/.env.example
+deploy/backups/
