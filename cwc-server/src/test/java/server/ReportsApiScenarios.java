@@ -21,6 +21,7 @@ import server.persistence.ServerPurityReportRepository;
 import server.support.ApiClient;
 import server.support.ApiClient.Response;
 import server.support.SettableClock;
+import server.support.TestAddresses;
 import tools.jackson.databind.JsonNode;
 
 import java.time.Duration;
@@ -38,7 +39,6 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -54,7 +54,6 @@ import static server.support.ApiClient.json;
  */
 abstract class ReportsApiScenarios {
 
-    private static final AtomicInteger NEXT_ADDRESS = new AtomicInteger(1);
     protected static final String PASSWORD = "Secret123";
 
     @LocalServerPort
@@ -86,8 +85,7 @@ abstract class ReportsApiScenarios {
     }
 
     protected ApiClient desktop() {
-        int n = NEXT_ADDRESS.getAndIncrement();
-        return ApiClient.desktop(port, "203.0." + (n / 250) + "." + (1 + n % 250));
+        return ApiClient.desktop(port, TestAddresses.next());
     }
 
     /** Registers an account of the type and returns its signed-in desktop client. */

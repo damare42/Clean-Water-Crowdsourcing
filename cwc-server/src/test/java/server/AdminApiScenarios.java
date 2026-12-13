@@ -14,6 +14,7 @@ import server.persistence.ServerAccountRepository;
 import server.support.ApiClient;
 import server.support.ApiClient.Response;
 import server.support.SettableClock;
+import server.support.TestAddresses;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
@@ -23,7 +24,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -37,7 +37,6 @@ import static server.support.ApiClient.json;
  */
 abstract class AdminApiScenarios {
 
-    private static final AtomicInteger NEXT_ADDRESS = new AtomicInteger(1);
     protected static final String PASSWORD = "Secret123";
     protected static final String ACCOUNTS = "/api/v1/admin/accounts";
     protected static final String LOG = "/api/v1/admin/security-log";
@@ -63,8 +62,7 @@ abstract class AdminApiScenarios {
     }
 
     protected ApiClient desktop() {
-        int n = NEXT_ADDRESS.getAndIncrement();
-        return ApiClient.desktop(port, "198.51." + (n / 250) + "." + (1 + n % 250));
+        return ApiClient.desktop(port, TestAddresses.next());
     }
 
     protected ApiClient login(String username) {
