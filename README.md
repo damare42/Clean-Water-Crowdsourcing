@@ -400,7 +400,10 @@ CWC_DB_PASSWORD='choose-an-app-password' CWC_DB_MIGRATIONS=external \
 ```
 
 Run `migrate` again after every server upgrade, before starting the new server (the Compose
-setup does both). `migrate` needs `CWC_DB_USER` (the name only, to grant to it) but not its
+setup does both), and when you roll back: run `migrate` with the version you roll back to, which
+rewrites the runtime grants as that version expects (newer schema versions stay and are fine).
+The server also refuses a history that does not match it: a missing or changed migration, or
+runtime grants from another version or for another `CWC_DB_USER`. `migrate` needs `CWC_DB_USER` (the name only, to grant to it) but not its
 password. With the default `CWC_DB_MIGRATIONS=on-start`, the server migrates itself when it
 starts, as the migration role: simpler, but then the server process holds the owner's password,
 and code running in it could reach the owner's rights.

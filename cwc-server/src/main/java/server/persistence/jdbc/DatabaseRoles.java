@@ -153,11 +153,14 @@ public final class DatabaseRoles implements FlywayConfigurationCustomizer, Flywa
     }
 
     /**
-     * Refuses to start unless every migration this server knows has been applied successfully
-     * (newer ones, from a newer server, are fine). Reads Flyway's schema history table, on which
-     * the runtime role has SELECT.
+     * Refuses to start unless the database's schema history matches this server: every
+     * versioned migration it knows applied successfully and unchanged (same checksum), none
+     * left out (a deleted history row shows as ignored), nothing in the history that it does
+     * not know below its own latest version, and the runtime grants as this version writes
+     * them. Newer migrations from a newer server are fine if they succeeded. Reads Flyway's
+     * schema history table, on which the runtime role has SELECT.
      *
-     * @throws IllegalStateException if the schema is missing, behind or has a failed migration
+     * @throws IllegalStateException with every problem found
      */
     public static void verify(Flyway flyway) {
         MigrationInfoService info;
@@ -168,30 +171,52 @@ public final class DatabaseRoles implements FlywayConfigurationCustomizer, Flywa
                     + e.getMessage() + "). Run the migrate command first (java -jar cwc-server.jar migrate, or the "
                     + "migrate service of deploy/compose.yaml).", e);
         }
-        List<String> problems = new ArrayList<>();
-        for (MigrationInfo migration : info.all()) {
-            MigrationState state = migration.getState();
-            if (state.isFailed()) {
-                problems.add(describe(migration) + " failed");
-            } else if (state == MigrationState.PENDING || state == MigrationState.OUTDATED) {
-                problems.add(describe(migration) + " is not applied");
-            }
-        }
+        List<String> problems = problems(info.all());
         if (!problems.isEmpty()) {
-            throw new IllegalStateException("The database schema is not up to date: " + String.join("; ", problems)
-                    + ". This server runs no migrations (CWC_DB_MIGRATIONS=external): run the migrate command first "
-                    + "(java -jar cwc-server.jar migrate with the migration role's settings, or the migrate service "
-                    + "of deploy/compose.yaml).");
+            throw new IllegalStateException("The database schema does not match this server: "
+                    + String.join("; ", problems) + ". This server runs no migrations (CWC_DB_MIGRATIONS=external): "
+                    + "run the migrate command of this same version first (java -jar cwc-server.jar migrate with the "
+                    + "migration role's settings, or the migrate service of deploy/compose.yaml).");
         }
         MigrationInfo current = info.current();
         LOGGER.info("Database schema at version {}; migrations run separately (CWC_DB_MIGRATIONS=external)",
                 current == null || current.getVersion() == null ? "(none)" : current.getVersion());
     }
 
+    /**
+     * @param migrations Flyway's view of the known and the applied migrations
+     * @return what does not match, in order; the runtime grants at most once
+     */
+    static List<String> problems(MigrationInfo[] migrations) {
+        List<String> problems = new ArrayList<>();
+        boolean grantsDiffer = false;
+        for (MigrationInfo migration : migrations) {
+            MigrationState state = migration.getState();
+            if (state.isFailed()) {
+                problems.add(describe(migration) + " failed");
+            } else if (migration.getVersion() == null) {
+                // A repeatable migration (the runtime grants): not applied yet, or applied with a
+                // different file or runtime role name than this server's.
+                grantsDiffer |= state == MigrationState.PENDING || state == MigrationState.OUTDATED;
+            } else if (state == MigrationState.PENDING || state == MigrationState.IGNORED
+                    || state == MigrationState.DELETED || state == MigrationState.UNDONE) {
+                problems.add(describe(migration) + " is not applied");
+            } else if (state == MigrationState.MISSING_SUCCESS) {
+                problems.add(describe(migration) + " is in the database's history but unknown to this server");
+            } else if (state.isApplied() && state.isResolved() && !migration.isChecksumMatching()) {
+                problems.add(describe(migration) + " was applied from a different file (checksum "
+                        + migration.getAppliedChecksum() + ", this server's " + migration.getResolvedChecksum() + ")");
+            }
+        }
+        if (grantsDiffer) {
+            problems.add("the runtime grants differ from this version's (R__runtime_grants.sql, for CWC_DB_USER "
+                    + "as given to migrate)");
+        }
+        return problems;
+    }
+
     private static String describe(MigrationInfo migration) {
-        return migration.getVersion() == null
-                ? "the repeatable migration \"" + migration.getDescription() + "\""
-                : "version " + migration.getVersion() + " (" + migration.getDescription() + ")";
+        return "version " + migration.getVersion() + " (" + migration.getDescription() + ")";
     }
 
     /**

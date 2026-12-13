@@ -123,7 +123,7 @@ class MigrateCommandIT {
     @Test
     void theServerWaitsForTheMigrateCommand(CapturedOutput output) {
         String empty = refusal();
-        assertTrue(empty.contains("not up to date") && empty.contains("version 1 ")
+        assertTrue(empty.contains("does not match this server") && empty.contains("version 1 ")
                 && empty.contains("run the migrate command"), empty);
 
         assertEquals(0, withSettings(migrateSettings(), () -> ServerApplication.migrate(List.of())));
@@ -154,6 +154,67 @@ class MigrateCommandIT {
                 .param("version", version).update());
         String behind = refusal();
         assertTrue(behind.contains("version " + version + " ") && behind.contains("is not applied"), behind);
+    }
+
+    /** A fresh schema, migrated by the migrate command. */
+    private void migrated() {
+        freshSchema();
+        assertEquals(0, withSettings(migrateSettings(), () -> ServerApplication.migrate(List.of())));
+    }
+
+    private void history(String sql) {
+        owner.sql(sql.replace("history", SCHEMA + ".flyway_schema_history")).update();
+    }
+
+    @Test
+    void theServerRefusesAHistoryThatDoesNotMatchButAcceptsNewerMigrations() {
+        // A row deleted from the middle of the history: Flyway calls version 4 "ignored".
+        migrated();
+        history("delete from history where version = '4'");
+        String deleted = refusal();
+        assertTrue(deleted.contains("version 4 (") && deleted.contains("is not applied"), deleted);
+
+        // A versioned migration applied from a different file.
+        migrated();
+        history("update history set checksum = checksum + 1 where version = '2'");
+        String changed = refusal();
+        assertTrue(changed.contains("version 2 (") && changed.contains("applied from a different file"), changed);
+
+        // A version in the history that this server does not know, below its latest one.
+        migrated();
+        history("""
+                insert into history (installed_rank, version, description, type, script, checksum, installed_by,
+                                     execution_time, success)
+                select max(installed_rank) + 1, '1.5', 'removed', 'SQL', 'V1.5__removed.sql', 1, current_user, 0, true
+                from history""");
+        String unknown = refusal();
+        assertTrue(unknown.contains("version 1.5 (removed) is in the database's history but unknown"), unknown);
+
+        // Runtime grants from another version (or for another CWC_DB_USER): said once.
+        migrated();
+        history("""
+                update history set checksum = checksum + 1
+                where version is null and installed_rank = (select max(installed_rank) from history
+                                                             where version is null)""");
+        String grants = refusal();
+        assertEquals(1, grants.split("the runtime grants differ from this version's", -1).length - 1, grants);
+        assertFalse(grants.matches("(?s).*version \\d.*"), grants);
+
+        // A newer migration that succeeded (a newer server migrated; this one rolled back): fine.
+        migrated();
+        history("""
+                insert into history (installed_rank, version, description, type, script, checksum, installed_by,
+                                     execution_time, success)
+                select max(installed_rank) + 1, '999', 'from a newer server', 'SQL', 'V999__newer.sql', 1, current_user,
+                       0, true
+                from history""");
+        try (ConfigurableApplicationContext server = startServer()) {
+            assertTrue(server.getBean(DatabaseRoles.class).external());
+        }
+        // But not one that failed.
+        history("update history set success = false where version = '999'");
+        String failed = refusal();
+        assertTrue(failed.contains("version 999 (from a newer server) failed"), failed);
     }
 
     @Test
