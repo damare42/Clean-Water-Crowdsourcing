@@ -153,10 +153,11 @@ deploy/            (P4.6) Dockerfile, compose.yaml, Caddyfile, render.yaml, fly.
 - `ip inet`
 - `detail`
 - **Append-only triggers** on UPDATE, DELETE and TRUNCATE. DELETE and TRUNCATE are allowed
-  only when `current_setting('cwc.retention_job', true) = 'on'`, which only the nightly
-  retention job (P4.4) sets. Default retention is 365 days.
-- The triggers stop accidents, not the owning database role. Separating the roles is required
-  work in P4.6.
+  only when `current_setting('cwc.retention_job', true) = 'on'`, which only
+  `security_log_retain` (V5, `SECURITY DEFINER`, called by the nightly job) sets for its own
+  delete, never for events younger than 30 days. Default retention is 365 days (at least 30).
+  Since P4.6 the server runs as a runtime role with only INSERT (no `id`) and SELECT on the
+  log; only the migration role, which owns the table, could drop the triggers (§P4.6).
 
 **`revoked_sessions`** (V3)
 - `token_hash` PK, `account_id`, `reason` (banned, deleted, password_changed, signed_out),
@@ -713,7 +714,8 @@ two path changes:
   365, at least 1; `CWC_SECURITY_LOG_RETENTION_DAYS`). The delete runs in a transaction of its
   own (`REQUIRES_NEW`) that sets `cwc.retention_job` with `set_config(..., true)`, so the
   setting ends with it; an IT on one shared connection shows a manual `DELETE`, `TRUNCATE` and
-  `UPDATE` still fail before and after the job.
+  `UPDATE` still fail before and after the job. Since P4.6: at least 30, and the job deletes
+  through `security_log_retain` (see P4.6).
 - **API (P4.4b):** `AdminService` checks `MANAGE_USERS` (denials are logged and throttled as
   elsewhere), refuses self-actions with the core's messages (409), then takes the
   administration lock, checks the administrator again (still active, unbanned, Admin) and acts.
@@ -923,7 +925,7 @@ two path changes:
 4. A secret scan of the repo is clean.
 5. "Deploy" is explicitly listed as an **owner action** that needs their hosting account.
 
-**Status: done** (commits P4.6a–P4.6f; review fixes P4.6g–). Nothing is deployed; deploying
+**Status: done** (commits P4.6a–P4.6f; review fixes P4.6g–P4.6n). Nothing is deployed; deploying
 stays an owner action (decision 4). Notes on how it was built:
 
 - **Two roles.** The migration role owns the database and the tables and runs Flyway; the
@@ -942,16 +944,22 @@ stays an owner action (decision 4). Notes on how it was built:
   (`DatabaseRoles` is also the `FlywayMigrationStrategy`) only reads `flyway info` as the
   runtime role, which has `SELECT` on the schema history, and refuses to start, naming the
   versions, while any known migration is pending, outdated or failed (newer ones from a newer
-  server are fine). For the repeatable grants migration to have the same checksum in the
+  server are fine). Final review fix (P4.6m): it also refuses a history row deleted from the
+  middle (Flyway: ignored), a versioned migration applied from a different file (checksum), a
+  version below its own latest that it does not know, and a failed newer one; runtime grants
+  from another version are reported once ("the runtime grants differ from this version's").
+  Rolling back means running `migrate` of the older version, which rewrites the grants. For the repeatable grants migration to have the same checksum in the
   migrate step and in the server's check, the `runtimeRole` placeholder is now always
   `CWC_DB_USER`, also with one role (the migration then sees the owner and grants nothing).
   Compose runs a `migrate` service (`service_completed_successfully` before the server); the
   Render and Fly examples run `migrate` from the operator's machine before a deploy, because
   both providers give every secret to the whole service, and describe the simpler on-start
-  alternative and its risk. `MigrateCommandIT` (3): an unmigrated schema is refused, `migrate`
+  alternative and its risk. `MigrateCommandIT` (4): an unmigrated schema is refused, `migrate`
   without the runtime password brings it to the latest version, the server then starts, and
-  refuses again when a version is missing from the history; migration credentials are refused;
-  `migrate` takes no arguments.
+  refuses again when a version is missing from the history; a tampered history (deleted middle
+  row, changed checksum, unknown version, other grants, failed newer version) is refused and a
+  successful newer version accepted; migration credentials are refused; `migrate` takes no
+  arguments.
 - **Grants: a repeatable migration with a placeholder, not default privileges.**
   `R__runtime_grants.sql` revokes everything from the runtime role (`${runtimeRole}`) and grants
   the exact list below. Default privileges were not chosen: they apply per object type to
@@ -1090,6 +1098,8 @@ stays an owner action (decision 4). Notes on how it was built:
 - PostGIS and clustering at scale.
 - jpackage installers.
 - Moderation tools.
+- Keep the Temurin base images of `deploy/Dockerfile` patched: pin them by digest and let
+  Dependabot (ecosystem `docker`) propose updates, as the Dockerfile's comments describe.
 
 ## Appendix A — Alternatives considered (not chosen)
 

@@ -17,6 +17,7 @@
 # deploy, with psql and the database's external connection string (from the dashboard; allow
 # your address in ipAllowList below for as long as you need it):
 #   create role cwc_app login password '<a long random password>';
+#   revoke all on database cwc from public;
 #   grant connect on database cwc to cwc_app;
 #
 # Migrations (CWC_DB_MIGRATIONS=external): the web service never gets the owner's password,
