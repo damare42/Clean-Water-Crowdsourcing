@@ -36,9 +36,15 @@ jobs:
           path: '**/target/surefire-reports/'
 
   server-integration:
-    # cwc-server's integration tests (*IT, -Pit) against a throwaway PostgreSQL 16.
+    # cwc-server's integration tests (*IT, -Pit) against a throwaway PostgreSQL 16, as in
+    # production with two roles (split: a schema owner that migrates and a restricted runtime
+    # role the server connects as), and with one role for everything (single, local development).
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        roles: [split, single]
     services:
       postgres:
         image: postgres:16
@@ -54,8 +60,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
-    env:
-      CWC_TEST_DB_URL: jdbc:postgresql://localhost:5432/cwc_test?user=cwc_test&password=cwc_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,6 +72,26 @@ jobs:
           java-version: '17'
           cache: maven
 
+      - name: Database roles (split)
+        if: matrix.roles == 'split'
+        # As an operator would: a schema owner (not a superuser) owning the database, and a
+        # runtime role that only gets the grants of R__runtime_grants.sql.
+        run: |
+          docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U cwc_test -d cwc_test <<'SQL'
+          create role cwc_owner login password 'cwc_owner';
+          create role cwc_runtime login password 'cwc_runtime';
+          create database cwc_split owner cwc_owner;
+          SQL
+          {
+            echo 'CWC_TEST_DB_URL=jdbc:postgresql://localhost:5432/cwc_split?user=cwc_owner&password=cwc_owner'
+            echo 'CWC_TEST_DB_RUNTIME_USER=cwc_runtime'
+            echo 'CWC_TEST_DB_RUNTIME_PASSWORD=cwc_runtime'
+          } >> "$GITHUB_ENV"
+
+      - name: Database role (single)
+        if: matrix.roles == 'single'
+        run: echo 'CWC_TEST_DB_URL=jdbc:postgresql://localhost:5432/cwc_test?user=cwc_test&password=cwc_test' >> "$GITHUB_ENV"
+
       - name: Integration tests against PostgreSQL 16
         run: ./mvnw -B -Pit -pl cwc-server -am verify
 
@@ -75,7 +99,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: server-integration-reports
+          name: server-integration-reports-${{ matrix.roles }}
           path: |
             cwc-server/target/surefire-reports/
             cwc-server/target/failsafe-reports/

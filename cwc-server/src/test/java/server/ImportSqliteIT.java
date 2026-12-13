@@ -71,7 +71,7 @@ class ImportSqliteIT {
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", TestDatabase::url);
+        TestDatabase.register(registry);
     }
 
     @LocalServerPort

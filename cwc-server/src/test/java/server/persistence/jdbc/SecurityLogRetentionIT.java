@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * The security log's retention: the nightly job deletes the events older than the configured
  * number of days, and only those; nothing else may delete from the log, and the job's
  * permission does not outlive its own transaction (checked on one shared connection, as a
- * pool would reuse it).
+ * pool would reuse it). Runs as the runtime role (in split-role mode), like the server.
  */
 class SecurityLogRetentionIT {
 
@@ -38,7 +38,7 @@ class SecurityLogRetentionIT {
     @BeforeEach
     void setUp() {
         TestDatabase.reset();
-        connection = new SingleConnectionDataSource(TestDatabase.url(), true);
+        connection = new SingleConnectionDataSource(TestDatabase.runtimeUrl(), true);
         connection.setDriverClassName("org.postgresql.Driver");
         db = JdbcClient.create(connection);
         TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(connection));
@@ -111,9 +111,32 @@ class SecurityLogRetentionIT {
     }
 
     @Test
-    void theRetentionPeriodIsAtLeastOneDay() {
+    void theRetentionPeriodIsAtLeastThirtyDays() {
         CwcProperties properties = new CwcProperties();
         assertEquals(365, properties.getSecurityLog().getRetentionDays());
-        assertThrows(IllegalArgumentException.class, () -> properties.getSecurityLog().setRetentionDays(0));
+        assertThrows(IllegalArgumentException.class, () -> properties.getSecurityLog().setRetentionDays(29));
+        properties.getSecurityLog().setRetentionDays(30);
+    }
+
+    @Test
+    void theDatabaseNeverDeletesEventsYoungerThanThirtyDaysWhateverTheCutoff() {
+        Instant now = Instant.now();
+        insertAt("40 days", now.minus(Duration.ofDays(40)));
+        insertAt("29 days", now.minus(Duration.ofDays(29)));
+        insertAt("an hour", now.minus(Duration.ofHours(1)));
+
+        assertEquals(1, log.deleteEventsBefore(now.minus(Duration.ofDays(5))), "clamped to 30 days: only 40 days");
+        assertEquals(0, log.deleteEventsBefore(now.plus(Duration.ofDays(3650))), "a future cutoff too");
+        assertEquals(List.of("29 days", "an hour"), remaining());
+        assertEquals(30, JdbcSecurityLogRepository.MIN_RETENTION.toDays());
+        assertThrows(DataAccessException.class, () -> db.sql("select security_log_retain(null)").query(Long.class)
+                .single());
+    }
+
+    private void insertAt(String detail, Instant at) {
+        db.sql("insert into security_log (occurred_at, event_type, detail) values (:at, 'LOGIN_SUCCESS', :detail)")
+                .param("at", Timestamp.from(at))
+                .param("detail", detail)
+                .update();
     }
 }

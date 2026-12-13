@@ -60,7 +60,10 @@ public class CwcProperties {
 
     /** The security log's retention (the nightly maintenance job). */
     public static class SecurityLog {
-        /** Events older than this many days are deleted every night; at least 1. */
+        /**
+         * Events older than this many days are deleted every night; at least 30, the floor that
+         * the database's retention function enforces as well.
+         */
         private int retentionDays = 365;
 
         public int getRetentionDays() {
@@ -68,8 +71,8 @@ public class CwcProperties {
         }
 
         public void setRetentionDays(int retentionDays) {
-            if (retentionDays < 1) {
-                throw new IllegalArgumentException("cwc.security-log.retention-days must be at least 1");
+            if (retentionDays < 30) {
+                throw new IllegalArgumentException("cwc.security-log.retention-days must be at least 30");
             }
             this.retentionDays = retentionDays;
         }

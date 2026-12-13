@@ -1,8 +1,10 @@
 package server.persistence.jdbc;
 
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -20,6 +22,18 @@ import java.time.Clock;
 @ConditionalOnProperty(prefix = "cwc", name = "storage", havingValue = "postgres", matchIfMissing = true)
 @EnableScheduling
 public class JdbcPersistenceConfiguration {
+
+    /** Flyway as the migration role, grants for the runtime role (see {@link DatabaseRoles}). */
+    @Bean
+    DatabaseRoles databaseRoles(Environment environment) {
+        return DatabaseRoles.from(environment);
+    }
+
+    /** Warns at start-up if the server's role could change the security log. */
+    @Bean
+    SmartInitializingSingleton databaseRoleCheck(JdbcClient jdbc) {
+        return () -> DatabaseRoles.check(jdbc);
+    }
 
     @Bean
     JdbcAccountRepository accountRepository(JdbcClient jdbc, PlatformTransactionManager txManager, Clock clock) {

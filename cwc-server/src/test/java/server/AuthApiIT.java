@@ -17,6 +17,7 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -39,7 +40,7 @@ class AuthApiIT extends AuthApiScenarios {
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", TestDatabase::url);
+        TestDatabase.register(registry);
     }
 
     private static JdbcClient db() {
@@ -107,9 +108,13 @@ class AuthApiIT extends AuthApiScenarios {
     void createAdminWorksOnceThenRefuses(CapturedOutput output) {
         String adminPassword = "AdminPass42";
         secrets.add(adminPassword);
-        String previous = System.getProperty("spring.datasource.url");
+        // The command runs as the server would: as the runtime role, migrating as the owner.
+        Map<String, String> previous = new java.util.HashMap<>();
+        TestDatabase.serverProperties().forEach((name, value) -> {
+            previous.put(name, System.getProperty(name));
+            System.setProperty(name, value);
+        });
         InputStream stdin = System.in;
-        System.setProperty("spring.datasource.url", TestDatabase.url());
         try {
             System.setIn(new ByteArrayInputStream((adminPassword + "\n").getBytes(StandardCharsets.UTF_8)));
             assertEquals(0, ServerApplication.createAdmin(List.of("--id", "Root", "--email", "root@example.org")));
@@ -117,11 +122,13 @@ class AuthApiIT extends AuthApiScenarios {
             assertEquals(1, ServerApplication.createAdmin(List.of("--id", "Second", "--email", "s@example.org")));
         } finally {
             System.setIn(stdin);
-            if (previous == null) {
-                System.clearProperty("spring.datasource.url");
-            } else {
-                System.setProperty("spring.datasource.url", previous);
-            }
+            previous.forEach((name, value) -> {
+                if (value == null) {
+                    System.clearProperty(name);
+                } else {
+                    System.setProperty(name, value);
+                }
+            });
         }
         assertEquals(List.of("Root"), db().sql("select username from accounts where account_type = 'Admin'")
                 .query(String.class).list());

@@ -1,0 +1,51 @@
+package server.persistence.jdbc;
+
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Single- and split-role settings (hermetic: Flyway is only configured, never connected).
+ */
+class DatabaseRolesTest {
+
+    private static final String URL = "jdbc:postgresql://db:5432/cwc";
+
+    @Test
+    void withoutAMigrationUserOneRoleDoesEverything() {
+        DatabaseRoles roles = new DatabaseRoles(URL, "cwc", "", "");
+        assertFalse(roles.split());
+        FluentConfiguration configuration = Flyway.configure();
+        roles.customize(configuration);
+        assertEquals("", configuration.getPlaceholders().get(DatabaseRoles.RUNTIME_ROLE_PLACEHOLDER));
+        assertFalse(new DatabaseRoles(URL, "cwc", "cwc", "same").split(), "the same role twice is single-role mode");
+    }
+
+    @Test
+    void withAMigrationUserFlywayConnectsAsItAndGrantsToTheRuntimeRole() {
+        DatabaseRoles roles = new DatabaseRoles(URL, "cwc_app", "cwc_owner", "owner-password");
+        assertTrue(roles.split());
+        FluentConfiguration configuration = Flyway.configure().placeholders(java.util.Map.of("other", "kept"));
+        roles.customize(configuration);
+        assertEquals("cwc_app", configuration.getPlaceholders().get(DatabaseRoles.RUNTIME_ROLE_PLACEHOLDER));
+        assertEquals("kept", configuration.getPlaceholders().get("other"));
+        assertEquals("cwc_owner", configuration.getUser());
+        assertEquals(URL, configuration.getUrl());
+    }
+
+    @Test
+    void splitModeNeedsARuntimeUserAndAUrlWithoutCredentials() {
+        IllegalStateException noUser = assertThrows(IllegalStateException.class,
+                () -> new DatabaseRoles(URL, "", "cwc_owner", "x"));
+        assertTrue(noUser.getMessage().contains("CWC_DB_USER"), noUser.getMessage());
+        IllegalStateException credentials = assertThrows(IllegalStateException.class,
+                () -> new DatabaseRoles(URL + "?sslmode=require&User=cwc_owner", "cwc_app", "cwc_owner", "x"));
+        assertTrue(credentials.getMessage().contains("CWC_DB_URL"), credentials.getMessage());
+        assertTrue(new DatabaseRoles(URL + "?sslmode=require", "cwc_app", "cwc_owner", "x").split());
+    }
+}

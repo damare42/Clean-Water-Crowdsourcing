@@ -11,6 +11,6 @@ class PostgresPurityReportRepositoryIT extends PurityReportRepositoryContract {
     @Override
     protected PurityReportRepository createRepository() {
         TestDatabase.reset();
-        return new JdbcPurityReportRepository(TestDatabase.jdbc(), TestDatabase.transactions());
+        return new JdbcPurityReportRepository(TestDatabase.runtimeJdbc(), TestDatabase.runtimeTransactions());
     }
 }

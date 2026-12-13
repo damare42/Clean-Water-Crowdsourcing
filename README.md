@@ -347,6 +347,51 @@ curl http://localhost:8080/actuator/health/readiness      # {"status":"UP"}
 
 Stop it with Ctrl+C, and stop PostgreSQL with `sudo pg_ctlcluster 16 main stop`.
 
+With one role, as here, the server logs a warning at start-up that its role could change the
+security log: fine on your own computer. A server that others use should run with two roles
+([Database roles](#database-roles)).
+
+### Database roles
+
+In production the database has two roles:
+
+- a **migration role** that owns the database and every table and runs the Flyway migrations
+  at start-up (`CWC_DB_MIGRATION_USER`, `CWC_DB_MIGRATION_PASSWORD`);
+- a **runtime role** that the server connects as (`CWC_DB_USER`, `CWC_DB_PASSWORD`). It gets
+  exactly the privileges the server's SQL needs, from the repeatable migration
+  `R__runtime_grants.sql`: `SELECT` and `INSERT` on the reports, imports and **security log**
+  (no `UPDATE`, `DELETE` or `TRUNCATE` there), `UPDATE` on accounts (deletes are soft),
+  `DELETE` only on sessions, revocations, login failures and settings, and no right to create
+  anything. It cannot change or delete log events, drop or disable the log's triggers, or alter
+  any table.
+
+Old security log events are deleted by the nightly job through the function
+`security_log_retain(cutoff)`, which runs with the migration role's rights
+(`SECURITY DEFINER`, `search_path` pinned, callable only by the runtime role). It never
+deletes events younger than 30 days, whatever cutoff it is given, so even someone holding the
+runtime role's password cannot empty the log.
+
+Roles belong to the whole PostgreSQL cluster, so the migrations do not create them; create
+them once (the Docker Compose setup does it for you, see [Run your own server](#run-your-own-server)):
+
+```sh
+sudo -u postgres psql \
+  -c "create role cwc_owner login password 'choose-an-owner-password'" \
+  -c "create role cwc_app login password 'choose-an-app-password'" \
+  -c "create database cwc owner cwc_owner"
+export CWC_DB_URL=jdbc:postgresql://localhost:5432/cwc
+export CWC_DB_MIGRATION_USER=cwc_owner CWC_DB_MIGRATION_PASSWORD='choose-an-owner-password'
+export CWC_DB_USER=cwc_app CWC_DB_PASSWORD='choose-an-app-password'
+java -jar cwc-server/target/cwc-server-1.0.1-SNAPSHOT.jar
+```
+
+The grants are applied (again) whenever the runtime role's name or the grants file changes. In
+this mode `CWC_DB_URL` must not contain `user=` or `password=`. The `create-admin` and
+`import-sqlite` commands take the same variables and also run as the runtime role. Without
+`CWC_DB_MIGRATION_USER` one role does everything (local development), and the server warns at
+start-up whenever its role could change the security log (it owns the table, is a superuser,
+or has `UPDATE`, `DELETE` or `TRUNCATE` on it).
+
 ### Creating the first administrator (server)
 
 Administrators cannot be registered through the API. Create the first one with the
@@ -457,7 +502,9 @@ Everything is set with environment variables; secrets only ever come from the en
 | Variable | Default | Meaning |
 |---|---|---|
 | `CWC_DB_URL` | (required) | JDBC URL of the PostgreSQL 16 database, e.g. `jdbc:postgresql://localhost:5432/cwc` |
-| `CWC_DB_USER`, `CWC_DB_PASSWORD` | (none) | Database role and password |
+| `CWC_DB_USER`, `CWC_DB_PASSWORD` | (none) | The role the server connects as (the runtime role) and its password |
+| `CWC_DB_MIGRATION_USER`, `CWC_DB_MIGRATION_PASSWORD` | (none) | The schema owner that runs the migrations; set them to run with two roles ([Database roles](#database-roles)). Without them `CWC_DB_USER` does both. |
+| `CWC_SECURITY_LOG_RETENTION_DAYS` | `365` | Days the security log keeps events (at least 30) |
 | `CWC_PORT` | `8080` | HTTP port |
 | `CWC_TRUSTED_PROXIES` | (none) | Comma-separated IP addresses or CIDR ranges of reverse proxies whose `X-Forwarded-For` is trusted for the client address (rate limits, security log). Without it the connection's address is used. |
 | `CWC_SECURE_COOKIES` | `true` | `__Host-` cookies with the `Secure` flag, and HSTS. Set to `false` only to try the cookie (browser) flow over plain `http://localhost`; the desktop flow (Bearer token) does not need it. |
@@ -476,8 +523,9 @@ account).
 **Housekeeping.** Every night at 03:17 server time (`cwc.maintenance.cron`) the server deletes
 sessions that can no longer be used, old login-failure and revocation rows, and security log
 events older than `cwc.security-log.retention-days` (environment variable
-`CWC_SECURITY_LOG_RETENTION_DAYS`, default 365, at least 1). That job is the only code that may
-delete from the security log (see [How the server protects accounts](#how-the-server-protects-accounts)).
+`CWC_SECURITY_LOG_RETENTION_DAYS`, default 365, at least 30). That job is the only code that
+deletes from the security log, through the database function `security_log_retain`, which never
+deletes events younger than 30 days (see [Database roles](#database-roles)).
 
 ### API
 
@@ -584,14 +632,14 @@ while it is out of date):
   case (`"worker"` instead of `"Worker"`) are all rejected. The CSRF token is only accepted in
   the `X-CSRF-TOKEN` header, never as a URL or form parameter.
 - The security log (`security_log`) records the client address of each event. Database
-  triggers refuse every update and delete. Only the nightly retention job may delete, and only
-  events older than the retention period: it turns the triggers' exception on
-  (`cwc.retention_job = 'on'`) for its own transaction only.
-  This protects against accidental changes and application bugs, **not** against someone
-  holding the database role that owns the tables, which can drop or disable the triggers.
-  Today the server uses one role for everything; separating them (a migration owner, and a
-  runtime role that may only insert into and read `security_log`, with retention through a
-  `SECURITY DEFINER` function) is required work for the deployment milestone (P4.6).
+  triggers refuse every update and delete. Only the nightly retention job deletes, and only
+  events older than the retention period (never younger than 30 days), through the
+  `SECURITY DEFINER` function `security_log_retain`, which turns the triggers' exception on
+  (`cwc.retention_job`) for its own delete only. With two database roles
+  ([Database roles](#database-roles)) the server's runtime role may only insert into and read
+  the log, so not even someone holding its password can change or delete events; only the
+  migration role, which owns the tables, could. With one role (local development) the
+  triggers only stop accidents and application bugs, and the server warns at start-up.
 - Logs never contain passwords, tokens or request bodies.
 
 ### Server tests
@@ -616,7 +664,20 @@ export CWC_TEST_DB_URL='jdbc:postgresql://localhost:5432/cwc_test?user=cwc_test&
 The tests empty that database, so never point `CWC_TEST_DB_URL` at data you want to keep.
 Without `CWC_TEST_DB_URL` they use Testcontainers (`postgres:16`) if a Docker daemon is
 running, and otherwise fail with a message saying what to set. CI runs them against a
-`postgres:16` service container.
+`postgres:16` service container, once with two roles and once with one.
+
+To test with two roles as in production ([Database roles](#database-roles)), let the URL's
+user own the database and name a second role; the server under test, the commands and the
+repositories then run as that runtime role, and `DatabaseRolesIT` checks that it cannot
+change or delete security log rows by any route (Testcontainers always does this):
+
+```sh
+sudo -u postgres psql -c "create role cwc_test_owner login password 'test'" \
+  -c "create role cwc_test_app login password 'test'" -c "create database cwc_split owner cwc_test_owner"
+export CWC_TEST_DB_URL='jdbc:postgresql://localhost:5432/cwc_split?user=cwc_test_owner&password=test'
+export CWC_TEST_DB_RUNTIME_USER=cwc_test_app CWC_TEST_DB_RUNTIME_PASSWORD=test
+./mvnw -Pit verify
+```
 
 ## Data storage
 

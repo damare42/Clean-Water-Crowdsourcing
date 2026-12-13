@@ -11,11 +11,11 @@ class JdbcServerAccountRepositoryIT extends ServerAccountRepositoryContract {
     @Override
     protected ServerAccountRepository createRepository() {
         TestDatabase.reset();
-        return new JdbcAccountRepository(TestDatabase.jdbc(), TestDatabase.transactions(), Clock.systemUTC());
+        return new JdbcAccountRepository(TestDatabase.runtimeJdbc(), TestDatabase.runtimeTransactions(), Clock.systemUTC());
     }
 
     @Override
     protected SessionRepository sessions() {
-        return new JdbcSessionRepository(TestDatabase.jdbc());
+        return new JdbcSessionRepository(TestDatabase.runtimeJdbc());
     }
 }
