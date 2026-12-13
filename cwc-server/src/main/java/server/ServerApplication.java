@@ -1,5 +1,9 @@
 package server;
 
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationInfo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -8,6 +12,8 @@ import org.springframework.context.ConfigurableApplicationContext;
 import server.cli.CreateAdminCommand;
 import server.cli.ImportSqliteCommand;
 import server.cli.PasswordSource;
+import server.persistence.jdbc.DatabaseRoles;
+import server.persistence.jdbc.JdbcPersistenceConfiguration;
 
 import java.io.Console;
 import java.io.InputStreamReader;
@@ -24,6 +30,7 @@ import java.util.Map;
  *   java -jar cwc-server.jar                                   start the server
  *   java -jar cwc-server.jar create-admin --id admin --email a@example.org   create the first administrator
  *   java -jar cwc-server.jar import-sqlite cwc.db --dry-run                    import a desktop database
+ *   java -jar cwc-server.jar migrate                                           migrate the schema and exit
  * </pre>
  * Spring Boot's generated default user is switched off: the only accounts are the
  * application's own.
@@ -34,13 +41,21 @@ public class ServerApplication {
     /** Environment variable naming a file with the administrator password for create-admin. */
     public static final String ADMIN_PASSWORD_FILE = "CWC_ADMIN_PASSWORD_FILE";
 
+    /** The command that only migrates the schema (for {@code CWC_DB_MIGRATIONS=external}). */
+    public static final String MIGRATE = "migrate";
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(ServerApplication.class);
+
     /**
      * Starts the web server, or runs a command given as the first argument.
      *
-     * @param args Spring Boot arguments, or {@code create-admin} or {@code import-sqlite} and
-     *             its options
+     * @param args Spring Boot arguments, or {@code create-admin}, {@code import-sqlite} or
+     *             {@code migrate} and its options
      */
     public static void main(String[] args) {
+        if (args.length > 0 && MIGRATE.equals(args[0])) {
+            System.exit(migrate(Arrays.asList(args).subList(1, args.length)));
+        }
         if (args.length > 0 && CreateAdminCommand.NAME.equals(args[0])) {
             System.exit(createAdmin(Arrays.asList(args).subList(1, args.length)));
         }
@@ -78,6 +93,33 @@ public class ServerApplication {
         app.setDefaultProperties(Map.of("spring.datasource.hikari.data-source-properties.logServerErrorDetail", "false"));
         try (ConfigurableApplicationContext context = app.run()) {
             return context.getBean(ImportSqliteCommand.class).run(args);
+        }
+    }
+
+    /**
+     * Runs {@code migrate}: applies the migrations as the migration role (or the single role)
+     * and exits, without starting the web server or connecting as the runtime role. Used before
+     * starting a server with {@code CWC_DB_MIGRATIONS=external}, whatever that setting says here.
+     *
+     * @return the exit code: 0 migrated (or nothing to do), 2 wrong arguments; a failed
+     *         migration ends the JVM with an exception (exit code 1)
+     */
+    static int migrate(List<String> args) {
+        if (!args.isEmpty()) {
+            LOGGER.error("migrate takes no arguments (settings come from the environment, as for the server)");
+            return 2;
+        }
+        SpringApplication app = new SpringApplication(ServerApplication.class);
+        app.setWebApplicationType(WebApplicationType.NONE);
+        // Command-line properties outrank the environment: this process migrates, whatever
+        // CWC_DB_MIGRATIONS says, and skips the runtime role's start-up check.
+        try (ConfigurableApplicationContext context = app.run(
+                "--cwc.db.migrations=" + DatabaseRoles.ON_START,
+                "--" + JdbcPersistenceConfiguration.MIGRATE_ONLY + "=true")) {
+            MigrationInfo current = context.getBean(Flyway.class).info().current();
+            LOGGER.info("Migrations done: the database schema is at version {}",
+                    current == null || current.getVersion() == null ? "(none)" : current.getVersion());
+            return 0;
         }
     }
 

@@ -1,5 +1,6 @@
 package server.persistence.jdbc;
 
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
@@ -26,7 +27,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * The two database roles (P4.6): the runtime role the server connects as cannot change or
  * delete security log rows by any route (UPDATE, DELETE, TRUNCATE, the retention switch,
  * dropping or disabling the triggers, altering or dropping the table, replacing the trigger
- * function, bypassing triggers), has exactly the table privileges the server's SQL needs, and
+ * function, bypassing triggers, choosing the id), has exactly the table privileges the server's
+ * SQL needs (and a former runtime role none), and
  * deletes old events only through {@code security_log_retain}, which only it (and the owner)
  * may call. The role tests need split-role mode ({@code CWC_TEST_DB_RUNTIME_USER}, or
  * Testcontainers); the start-up warning is checked in both modes.
@@ -89,6 +91,9 @@ class DatabaseRolesIT {
                 as $$ select 0::bigint $$""");
         refused("create objects in the schema", "create table shadow (id int)");
         refused("bypass triggers as a replica", "set session_replication_role = replica");
+        refused("choose the id (it shows the real order of insertion)", """
+                insert into security_log (id, occurred_at, event_type, detail) overriding system value
+                values (1, now() - interval '1 year', 'LOGIN_SUCCESS', 'back-dated')""");
         assertEquals(1, events(), "the old event is still there");
 
         // What it may do: append and read.
@@ -150,16 +155,75 @@ class DatabaseRolesIT {
                 "sessions", "DELETE,INSERT,SELECT,UPDATE",
                 "revoked_sessions", "DELETE,INSERT,SELECT,UPDATE",
                 "login_failures", "DELETE,INSERT,SELECT",
-                "security_log", "INSERT,SELECT",
+                "security_log", "SELECT",
                 "source_reports", "INSERT,SELECT",
                 "purity_reports", "INSERT,SELECT",
                 "imports", "INSERT,SELECT",
-                "app_settings", "DELETE,INSERT,SELECT,UPDATE"));
+                "app_settings", "DELETE,INSERT,SELECT,UPDATE",
+                "flyway_schema_history", "SELECT"));
         assertEquals(expected, granted);
+        // security_log: INSERT on every column but the identity column id.
+        assertEquals(List.of("actor_id", "actor_name", "detail", "event_type", "ip", "occurred_at", "subject_id",
+                        "subject_name"),
+                owner.sql("""
+                                select column_name from information_schema.column_privileges
+                                where grantee = :runtime and table_name = 'security_log' and privilege_type = 'INSERT'
+                                order by column_name""")
+                        .param("runtime", TestDatabase.runtimeUser()).query(String.class).list());
         assertFalse(owner.sql("select has_schema_privilege(:runtime, current_schema(), 'CREATE')")
                 .param("runtime", TestDatabase.runtimeUser()).query(Boolean.class).single(), "no CREATE");
-        assertFalse(owner.sql("select has_table_privilege(:runtime, 'flyway_schema_history', 'SELECT')")
-                .param("runtime", TestDatabase.runtimeUser()).query(Boolean.class).single());
+        assertFalse(owner.sql("select has_table_privilege(:runtime, 'flyway_schema_history', 'INSERT, UPDATE, DELETE')")
+                .param("runtime", TestDatabase.runtimeUser()).query(Boolean.class).single(),
+                "the schema history is read-only for it");
+    }
+
+    /**
+     * When CWC_DB_USER changes, the grants migration takes everything away from the former
+     * runtime role, and leaves alone what the operator granted other roles. The predefined
+     * roles pg_signal_backend (as a former runtime role) and pg_monitor (as a reporting role)
+     * stand in for roles of their own, which the owner may not create.
+     */
+    @Test
+    void aFormerRuntimeRoleLosesItsPrivileges() {
+        assumeTrue(TestDatabase.split(), "split-role mode");
+        String former = "pg_signal_backend";
+        String reporting = "pg_monitor";
+        try {
+            owner.sql("grant select on accounts to " + reporting).update();
+            migrateWithRuntimeRole(former);
+            assertTrue(hasPrivilege(former, "security_log", "SELECT"), "the former role had the grants");
+            assertFalse(hasPrivilege(TestDatabase.runtimeUser(), "accounts", "SELECT"),
+                    "while it was the runtime role, the other one lost them");
+
+            migrateWithRuntimeRole(TestDatabase.runtimeUser());
+            for (String table : List.of("accounts", "sessions", "security_log", "app_settings",
+                    "flyway_schema_history")) {
+                assertFalse(hasPrivilege(former, table, "SELECT"), former + " still reads " + table);
+            }
+            assertFalse(owner.sql("select has_function_privilege(:role, 'security_log_retain(timestamptz)', 'EXECUTE')")
+                    .param("role", former).query(Boolean.class).single());
+            assertFalse(owner.sql("""
+                            select exists (select 1 from information_schema.column_privileges
+                                           where grantee = :role and table_name = 'security_log')""")
+                    .param("role", former).query(Boolean.class).single(), "no column privileges left");
+            assertTrue(hasPrivilege(TestDatabase.runtimeUser(), "security_log", "SELECT"));
+            assertTrue(hasPrivilege(reporting, "accounts", "SELECT"), "the operator's own grant is kept");
+        } finally {
+            owner.sql("revoke all on accounts from " + reporting).update();
+            migrateWithRuntimeRole(TestDatabase.runtimeUser());
+        }
+    }
+
+    private boolean hasPrivilege(String role, String table, String privilege) {
+        return owner.sql("select has_table_privilege(:role, :table, :privilege)")
+                .param("role", role).param("table", table).param("privilege", privilege)
+                .query(Boolean.class).single();
+    }
+
+    private static void migrateWithRuntimeRole(String role) {
+        Flyway.configure().dataSource(TestDatabase.dataSource())
+                .placeholders(Map.of(DatabaseRoles.RUNTIME_ROLE_PLACEHOLDER, role))
+                .load().migrate();
     }
 
     @Test

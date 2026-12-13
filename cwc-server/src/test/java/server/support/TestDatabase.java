@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * The PostgreSQL 16 database of the integration tests (-Pit), chosen in this order:
@@ -197,7 +198,9 @@ public final class TestDatabase {
             DriverManagerDataSource ds = new DriverManagerDataSource(url());
             ds.setDriverClassName("org.postgresql.Driver");
             Flyway.configure().dataSource(ds)
-                    .placeholders(Map.of(DatabaseRoles.RUNTIME_ROLE_PLACEHOLDER, split() ? runtimeUser() : ""))
+                    // As the server sets it (DatabaseRoles#customize): the runtime role in both modes.
+                    .placeholders(Map.of(DatabaseRoles.RUNTIME_ROLE_PLACEHOLDER,
+                            Objects.requireNonNullElse(runtimeUser(), "")))
                     .load().migrate();
             dataSource = ds;
         }

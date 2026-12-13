@@ -23,16 +23,28 @@ import java.time.Clock;
 @EnableScheduling
 public class JdbcPersistenceConfiguration {
 
+    /** Set by the {@code migrate} command: the process only migrates the schema. */
+    public static final String MIGRATE_ONLY = "cwc.db.migrate-only";
+
     /** Flyway as the migration role, grants for the runtime role (see {@link DatabaseRoles}). */
     @Bean
     DatabaseRoles databaseRoles(Environment environment) {
         return DatabaseRoles.from(environment);
     }
 
-    /** Warns at start-up if the server's role could change the security log. */
+    /**
+     * Warns at start-up if the server's role could change the security log. Not for the
+     * {@code migrate} command, which never connects as the runtime role (it may not even have
+     * its password).
+     */
     @Bean
-    SmartInitializingSingleton databaseRoleCheck(JdbcClient jdbc) {
-        return () -> DatabaseRoles.check(jdbc);
+    SmartInitializingSingleton databaseRoleCheck(JdbcClient jdbc, Environment environment) {
+        boolean migrateOnly = environment.getProperty(MIGRATE_ONLY, Boolean.class, false);
+        return () -> {
+            if (!migrateOnly) {
+                DatabaseRoles.check(jdbc);
+            }
+        };
     }
 
     @Bean

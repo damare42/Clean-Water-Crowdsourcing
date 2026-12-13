@@ -1,15 +1,22 @@
 package server.persistence.jdbc;
 
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
+import org.flywaydb.core.api.MigrationInfo;
+import org.flywaydb.core.api.MigrationInfoService;
+import org.flywaydb.core.api.MigrationState;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.flyway.autoconfigure.FlywayConfigurationCustomizer;
+import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -21,30 +28,66 @@ import java.util.Objects;
  * {@code INSERT} and {@code SELECT} on the security log, whose old events it deletes through
  * the {@code security_log_retain} function. Without a migration user the server runs with one
  * role for both (local development, the default tests) and {@link #check} warns at start-up.
+ * <p>
+ * Where the migrations run ({@code CWC_DB_MIGRATIONS}): {@code on-start} (the default) runs them
+ * when the server or a command starts, so that process holds the migration role's password.
+ * {@code external} runs none: a separate step ({@code java -jar cwc-server.jar migrate}, the
+ * Compose {@code migrate} service) does, and the server, which then must not be given the
+ * migration role's credentials, only checks at start-up that the schema is up to date and
+ * refuses to start otherwise. Then code running in the server cannot reach the owner's
+ * privileges at all.
  */
-public final class DatabaseRoles implements FlywayConfigurationCustomizer {
+public final class DatabaseRoles implements FlywayConfigurationCustomizer, FlywayMigrationStrategy {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(DatabaseRoles.class);
 
     /** The Flyway placeholder naming the runtime role in {@code R__runtime_grants.sql}. */
     public static final String RUNTIME_ROLE_PLACEHOLDER = "runtimeRole";
 
+    /** {@code cwc.db.migrations}: the server (or command) migrates when it starts. */
+    public static final String ON_START = "on-start";
+
+    /** {@code cwc.db.migrations}: a separate migrate step migrates; the server only checks. */
+    public static final String EXTERNAL = "external";
+
     private final String url;
     private final String runtimeUser;
     private final String migrationUser;
     private final String migrationPassword;
+    private final boolean external;
+
+    /** Migrations on start (see {@link #DatabaseRoles(String, String, String, String, String)}). */
+    public DatabaseRoles(String url, String runtimeUser, String migrationUser, String migrationPassword) {
+        this(url, runtimeUser, migrationUser, migrationPassword, ON_START);
+    }
 
     /**
      * @param url               the JDBC URL ({@code spring.datasource.url})
      * @param runtimeUser       the server's role ({@code spring.datasource.username}), may be empty
      * @param migrationUser     the schema owner running Flyway, empty for single-role mode
      * @param migrationPassword its password
+     * @param migrations        {@link #ON_START} or {@link #EXTERNAL}
      */
-    public DatabaseRoles(String url, String runtimeUser, String migrationUser, String migrationPassword) {
+    public DatabaseRoles(String url, String runtimeUser, String migrationUser, String migrationPassword,
+                         String migrations) {
         this.url = Objects.requireNonNullElse(url, "");
         this.runtimeUser = Objects.requireNonNullElse(runtimeUser, "").strip();
         this.migrationUser = Objects.requireNonNullElse(migrationUser, "").strip();
         this.migrationPassword = Objects.requireNonNullElse(migrationPassword, "");
+        String mode = Objects.requireNonNullElse(migrations, "").strip().toLowerCase(Locale.ROOT);
+        if (mode.isEmpty()) {
+            mode = ON_START;
+        }
+        if (!mode.equals(ON_START) && !mode.equals(EXTERNAL)) {
+            throw new IllegalStateException("CWC_DB_MIGRATIONS must be " + ON_START + " or " + EXTERNAL + ", not '"
+                    + migrations + "'");
+        }
+        this.external = mode.equals(EXTERNAL);
+        if (external && (!this.migrationUser.isEmpty() || !this.migrationPassword.isEmpty())) {
+            throw new IllegalStateException("CWC_DB_MIGRATIONS=external: a separate migrate step runs the migrations, "
+                    + "so this process must not have the migration role's credentials. Remove "
+                    + "CWC_DB_MIGRATION_USER and CWC_DB_MIGRATION_PASSWORD from its settings.");
+        }
         if (split()) {
             if (this.runtimeUser.isEmpty()) {
                 throw new IllegalStateException("CWC_DB_MIGRATION_USER is set, so CWC_DB_USER must name the runtime "
@@ -62,7 +105,8 @@ public final class DatabaseRoles implements FlywayConfigurationCustomizer {
         return new DatabaseRoles(environment.getProperty("spring.datasource.url", ""),
                 environment.getProperty("spring.datasource.username", ""),
                 environment.getProperty("cwc.db.migration-user", ""),
-                environment.getProperty("cwc.db.migration-password", ""));
+                environment.getProperty("cwc.db.migration-password", ""),
+                environment.getProperty("cwc.db.migrations", ON_START));
     }
 
     /**
@@ -73,20 +117,81 @@ public final class DatabaseRoles implements FlywayConfigurationCustomizer {
     }
 
     /**
-     * Flyway connects as the migration role in split mode, and the runtime role's name goes to
-     * the grants migration (empty in single-role mode: nothing to grant).
+     * @return whether a separate migrate step runs the migrations ({@code CWC_DB_MIGRATIONS=external})
+     */
+    public boolean external() {
+        return external;
+    }
+
+    /**
+     * Flyway connects as the migration role in split mode. The runtime role's name goes to the
+     * grants migration in every mode (when it is the owner itself, the migration grants
+     * nothing), so that the migrate step and a server checking the schema see the same checksum.
      */
     @Override
     public void customize(FluentConfiguration configuration) {
         Map<String, String> placeholders = new HashMap<>(configuration.getPlaceholders());
+        placeholders.put(RUNTIME_ROLE_PLACEHOLDER, runtimeUser);
         if (split()) {
             configuration.dataSource(url, migrationUser, migrationPassword);
-            placeholders.put(RUNTIME_ROLE_PLACEHOLDER, runtimeUser);
             LOGGER.info("Database roles: migrations as {}, the server as {}", migrationUser, runtimeUser);
-        } else {
-            placeholders.put(RUNTIME_ROLE_PLACEHOLDER, "");
         }
         configuration.placeholders(placeholders);
+    }
+
+    /**
+     * Migrates, or with {@code CWC_DB_MIGRATIONS=external} only checks that nothing is left to
+     * migrate (see {@link #verify}).
+     */
+    @Override
+    public void migrate(Flyway flyway) {
+        if (external) {
+            verify(flyway);
+        } else {
+            flyway.migrate();
+        }
+    }
+
+    /**
+     * Refuses to start unless every migration this server knows has been applied successfully
+     * (newer ones, from a newer server, are fine). Reads Flyway's schema history table, on which
+     * the runtime role has SELECT.
+     *
+     * @throws IllegalStateException if the schema is missing, behind or has a failed migration
+     */
+    public static void verify(Flyway flyway) {
+        MigrationInfoService info;
+        try {
+            info = flyway.info();
+        } catch (FlywayException e) {
+            throw new IllegalStateException("CWC_DB_MIGRATIONS=external: cannot read the database's schema history ("
+                    + e.getMessage() + "). Run the migrate command first (java -jar cwc-server.jar migrate, or the "
+                    + "migrate service of deploy/compose.yaml).", e);
+        }
+        List<String> problems = new ArrayList<>();
+        for (MigrationInfo migration : info.all()) {
+            MigrationState state = migration.getState();
+            if (state.isFailed()) {
+                problems.add(describe(migration) + " failed");
+            } else if (state == MigrationState.PENDING || state == MigrationState.OUTDATED) {
+                problems.add(describe(migration) + " is not applied");
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new IllegalStateException("The database schema is not up to date: " + String.join("; ", problems)
+                    + ". This server runs no migrations (CWC_DB_MIGRATIONS=external): run the migrate command first "
+                    + "(java -jar cwc-server.jar migrate with the migration role's settings, or the migrate service "
+                    + "of deploy/compose.yaml).");
+        }
+        MigrationInfo current = info.current();
+        LOGGER.info("Database schema at version {}; migrations run separately (CWC_DB_MIGRATIONS=external)",
+                current == null || current.getVersion() == null ? "(none)" : current.getVersion());
+    }
+
+    private static String describe(MigrationInfo migration) {
+        return migration.getVersion() == null
+                ? "the repeatable migration \"" + migration.getDescription() + "\""
+                : "version " + migration.getVersion() + " (" + migration.getDescription() + ")";
     }
 
     /**
