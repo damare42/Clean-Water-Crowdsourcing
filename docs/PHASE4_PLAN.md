@@ -1058,8 +1058,9 @@ stays an owner action (decision 4). Notes on how it was built:
   "Migrations done … version 5"), the server became healthy ("Database schema at version 5;
   migrations run separately", no role warning, `/run/secrets` holding only `CWC_DB_PASSWORD`);
   `cwc_app` had INSERT (columns) but no DELETE or TRUNCATE on `security_log`; `create-admin`
-  and `docker compose run --rm backup` worked in containers. The same run's CI jobs (build,
-  secret-scan, ITs with two roles: 136, and one role: 136, 5 skipped) passed.
+  and `docker compose run --rm backup` worked in containers. On the same commit the CI workflow
+  (run 49104414385: build, secret-scan, ITs with two roles: 136, and one role: 136, 5 skipped)
+  passed.
 - **Deviations:** the run image is a pinned patch tag of `eclipse-temurin:21-jre`, not the
   floating tag (digest pinning is described in the Dockerfile); `render.yaml` lives in
   `deploy/` (Render takes a Blueprint path); the CI job also starts the database and the server,
