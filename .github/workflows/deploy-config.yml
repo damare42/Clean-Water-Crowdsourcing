@@ -3,13 +3,14 @@ name: Deployment configuration
 # Builds the server image and checks deploy/compose.yaml. Nothing is pushed to a registry and
 # nothing is deployed: the stack only runs inside this job, without Caddy (which would need a
 # real domain), and is removed at the end. Runs only when something that goes into the image
-# or the deployment files changes.
+# or the deployment files changes (the image build also compiles cwc-desktop: -am).
 on:
   push:
     paths:
       - 'deploy/**'
       - 'cwc-server/**'
       - 'cwc-core/**'
+      - 'cwc-desktop/**'
       - '**/pom.xml'
       - 'mvnw'
       - '.mvn/**'
@@ -20,6 +21,7 @@ on:
       - 'deploy/**'
       - 'cwc-server/**'
       - 'cwc-core/**'
+      - 'cwc-desktop/**'
       - '**/pom.xml'
       - 'mvnw'
       - '.mvn/**'
@@ -52,33 +54,39 @@ jobs:
           test "$user" = "cwc:cwc"
           test "$(docker run --rm --entrypoint id cwc-server:local -u)" = "10001"
 
+      - name: Throwaway secrets for this job
+        # As the README says: deploy/secrets mode 0700, one file per password, mode 0644. Random
+        # values, masked in the log; they only exist in this job.
+        run: |
+          install -d -m 0700 secrets
+          for name in postgres_password db_migration_password db_password; do
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::$value"
+            (umask 022 && printf '%s\n' "$value" > "secrets/$name")
+          done
+          ls -l secrets
+
       - name: compose config refuses missing settings
-        # The example file has no values: Compose must refuse, first for the domain, and with a
-        # domain but no passwords, for the passwords.
+        # The example file has no values: Compose must refuse to go on without the domain.
         run: |
           if docker compose --env-file .env.example config >/dev/null 2>&1; then
             echo "docker compose config accepted the empty example settings" >&2
             exit 1
           fi
-          if CWC_DOMAIN=cwc.example.org CWC_ACME_EMAIL=ops@example.org \
-              docker compose --env-file .env.example config >/dev/null 2>&1; then
-            echo "docker compose config accepted empty passwords" >&2
-            exit 1
-          fi
-
-      - name: Throwaway settings for this job
-        # Random values, masked in the log; they only exist in this job.
-        run: |
-          for name in CWC_POSTGRES_PASSWORD CWC_DB_MIGRATION_PASSWORD CWC_DB_PASSWORD; do
-            value="$(openssl rand -hex 24)"
-            echo "::add-mask::$value"
-            echo "$name=$value" >> "$GITHUB_ENV"
-          done
           echo "CWC_DOMAIN=cwc.example.org" >> "$GITHUB_ENV"
           echo "CWC_ACME_EMAIL=ops@example.org" >> "$GITHUB_ENV"
 
       - name: docker compose config
-        run: docker compose --env-file .env.example config --quiet
+        # Also: the long-running server gets the runtime role's secret only, and no migration
+        # settings; the migrate service gets the owner's.
+        run: |
+          docker compose --env-file .env.example config --quiet
+          docker compose --env-file .env.example config --format json > config.json
+          test "$(jq -c '[.services.server.secrets[].source]' config.json)" = '["db_password"]'
+          test "$(jq -r '.services.server.environment | keys | map(select(test("MIGRATION_"))) | length' config.json)" = 0
+          test "$(jq -r '.services.server.environment.CWC_DB_MIGRATIONS' config.json)" = external
+          test "$(jq -c '[.services.migrate.secrets[].source]' config.json)" = '["db_migration_password"]'
+          test "$(jq -r '.services.server.read_only' config.json)" = true
 
       - name: Caddyfile
         run: |
@@ -86,22 +94,47 @@ jobs:
             -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
-      - name: Start the database and the server
-        # The first start runs postgres-init/10-roles.sh (two roles, the database); the server
-        # migrates as the owner and runs as the runtime role. --wait waits for both health checks.
-        run: docker compose --env-file .env.example up -d --no-build --wait --wait-timeout 240 db server
+      - name: Start the database, the migrations and the server
+        # The first start runs postgres-init/10-roles.sh (two roles, the database); migrate runs
+        # the migrations as the owner and exits; then the server starts as the runtime role.
+        # "up" waits for db (healthy) and migrate (completed); then wait for the server's health.
+        run: |
+          docker compose --env-file .env.example up -d --no-build server
+          container="$(docker compose --env-file .env.example ps -q server)"
+          for _ in $(seq 1 48); do
+            status="$(docker inspect -f '{{.State.Health.Status}}' "$container")"
+            echo "server: $status"
+            if [ "$status" = healthy ]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "the server did not become healthy" >&2
+          exit 1
 
       - name: Check the running stack
         run: |
+          docker compose --env-file .env.example ps --all
+          migrate="$(docker compose --env-file .env.example ps --all -q migrate)"
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$migrate")" = 0
+          docker compose --env-file .env.example logs migrate > migrate.log
+          grep -F 'Database roles: migrations as cwc_owner, the server as cwc_app' migrate.log
+          grep -F 'Migrations done: the database schema is at version' migrate.log
           docker compose --env-file .env.example logs server > server.log
-          grep -F 'Database roles: migrations as cwc_owner, the server as cwc_app' server.log
+          grep -F 'migrations run separately (CWC_DB_MIGRATIONS=external)' server.log
           if grep -F 'append-only protection only stops accidents' server.log; then
             echo "the server warned about its database role" >&2
             exit 1
           fi
           test "$(docker compose --env-file .env.example exec -T server id -u)" = "10001"
+          # The server's container holds no migration password, as a file or a variable.
+          test "$(docker compose --env-file .env.example exec -T server ls /run/secrets)" = "CWC_DB_PASSWORD"
+          if docker compose --env-file .env.example exec -T server env | grep -qE 'MIGRATION_(USER|PASSWORD)'; then
+            echo "the server's environment has migration settings" >&2
+            exit 1
+          fi
           docker compose --env-file .env.example exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d cwc -At -c \
-            "select has_table_privilege('cwc_app', 'security_log', 'INSERT'),
+            "select has_any_column_privilege('cwc_app', 'security_log', 'INSERT'),
                     has_table_privilege('cwc_app', 'security_log', 'DELETE'),
                     has_table_privilege('cwc_app', 'security_log', 'TRUNCATE')" | tee privileges.txt
           test "$(cat privileges.txt)" = "t|f|f"
@@ -123,7 +156,7 @@ jobs:
 
       - name: Logs
         if: always()
-        run: docker compose --env-file .env.example logs --no-color db server || true
+        run: docker compose --env-file .env.example logs --no-color db migrate server || true
 
       - name: Remove the stack
         if: always()
