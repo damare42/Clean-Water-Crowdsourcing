@@ -21,11 +21,12 @@ import java.util.UUID;
 /**
  * Water source reports in PostgreSQL ({@code source_reports}). New reports get the highest
  * number + 1 under a transaction-scoped advisory lock, so numbers have no gaps and become
- * visible in number order.
+ * visible in number order. An import holds that lock for its whole run; filing waits for it
+ * only briefly and then fails with {@link server.persistence.ServerBusyException}.
  */
 public final class JdbcSourceReportRepository implements ServerReportRepository {
 
-    private static final long NUMBER_LOCK = 0x4357_4353_5243_5054L;
+    static final long NUMBER_LOCK = 0x4357_4353_5243_5054L;
     private static final String COLUMNS =
             "number, reporter_id, reporter_name, reported_at, latitude, longitude, water_type, water_condition";
     /** The page query; package-private for the EXPLAIN test. */
@@ -46,7 +47,7 @@ public final class JdbcSourceReportRepository implements ServerReportRepository 
     public WaterSourceReport add(WaterSourceReportDraft draft) {
         Objects.requireNonNull(draft, "draft");
         return tx.execute(status -> {
-            jdbc.sql("select pg_advisory_xact_lock(:lock)").param("lock", NUMBER_LOCK).query((rs, n) -> 1).list();
+            ReportSql.lockNumbers(jdbc, NUMBER_LOCK);
             int number = nextReportNumber();
             jdbc.sql("insert into source_reports (" + COLUMNS + ") values (:number, " + ReportSql.REPORTER_ID
                             + ", :reporter, :at, :lat, :lon, :type, :condition)")

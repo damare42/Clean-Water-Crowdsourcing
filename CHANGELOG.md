@@ -31,6 +31,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Load more" / "Load older", "Sign out everywhere" and the client address. A nightly job
   deletes security log events older than `cwc.security-log.retention-days` (default 365); it
   is the only code allowed to delete from the log.
+- Desktop database import (P4.5): the server command `import-sqlite <file> [--dry-run]
+  [--on-conflict=skip|rename|merge-by-email] [--force] [--include-admins]` copies a desktop
+  database's accounts (with their passwords, roles and bans) and reports (new numbers, original
+  times and values) into the server in one transaction. The file is checked first (read-only,
+  known schema version, integrity check) and every row is validated; invalid rows are listed and
+  left out. A dry run prints the same report and writes no rows (sequence numbers may be used
+  up); the same file is refused again unless `--force`. Each import is recorded in the new
+  `imports` table (schema version 4) and as an `IMPORTED` security log event. This is also how a
+  second server administrator can be added. The command imports a private copy of the file
+  (links, devices and pipes are refused, at most 1 GB), never shows reports under the name of a
+  server account they do not belong to, and prints no row data when the database refuses a write.
+- While an import runs, filing a report waits at most 2.5 seconds and then answers 503 with
+  `Retry-After`; the desktop app says the server is busy and to try again shortly.
 - New usernames may not contain invisible characters (Unicode format characters such as
   text-direction controls and zero-width spaces, or control characters), on the desktop and
   on the server; existing accounts with such names can still sign in, and the admin tables show

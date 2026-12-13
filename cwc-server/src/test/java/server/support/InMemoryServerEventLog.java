@@ -35,6 +35,11 @@ public final class InMemoryServerEventLog implements ServerEventLog {
     }
 
     @Override
+    public synchronized void recordByTool(ServerEventType type, String tool, String subject, String detail) {
+        record(type, new Party(null, tool), new Party(null, subject), detail);
+    }
+
+    @Override
     public synchronized void record(ServerEventType type, Party actor, Party subject, String detail) {
         Recorded recorded = new Recorded(type, SecurityEvent.clean(actor.name()), SecurityEvent.clean(subject.name()),
                 SecurityEvent.clean(detail), CurrentRequest.clientIp());

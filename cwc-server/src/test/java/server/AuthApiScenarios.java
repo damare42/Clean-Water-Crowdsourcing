@@ -21,6 +21,7 @@ import server.persistence.SessionRepository;
 import server.support.ApiClient;
 import server.support.ApiClient.Response;
 import server.support.SettableClock;
+import server.support.TestAddresses;
 
 import java.io.ByteArrayInputStream;
 import java.time.Duration;
@@ -28,7 +29,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -45,7 +45,6 @@ import static server.support.ApiClient.json;
 abstract class AuthApiScenarios {
 
     /** Every client in a test class gets its own address, so per-address limits do not mix. */
-    private static final AtomicInteger NEXT_ADDRESS = new AtomicInteger(1);
 
     protected static final String PASSWORD = "Secret123";
 
@@ -83,8 +82,7 @@ abstract class AuthApiScenarios {
     }
 
     protected static String nextAddress() {
-        int n = NEXT_ADDRESS.getAndIncrement();
-        return "198.51." + (n / 250) + "." + (1 + n % 250);
+        return TestAddresses.next();
     }
 
     protected ApiClient browser() {

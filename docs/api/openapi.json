@@ -1003,6 +1003,16 @@
               }
             },
             "description" : "Too many new reports"
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Busy (an import is running): try again after Retry-After seconds"
           }
         },
         "summary" : "File a water purity report",
@@ -1204,6 +1214,16 @@
               }
             },
             "description" : "Too many new reports"
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Busy (an import is running): try again after Retry-After seconds"
           }
         },
         "summary" : "File a water source report",

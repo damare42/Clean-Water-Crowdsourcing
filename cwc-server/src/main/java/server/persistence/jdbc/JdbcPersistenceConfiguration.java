@@ -48,6 +48,11 @@ public class JdbcPersistenceConfiguration {
     }
 
     @Bean
+    JdbcImportStore importStore(JdbcClient jdbc) {
+        return new JdbcImportStore(jdbc);
+    }
+
+    @Bean
     JdbcSettingsRepository settingsRepository(JdbcClient jdbc) {
         return new JdbcSettingsRepository(jdbc);
     }

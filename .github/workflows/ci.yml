@@ -79,3 +79,4 @@ jobs:
           path: |
             cwc-server/target/surefire-reports/
             cwc-server/target/failsafe-reports/
+            cwc-desktop/target/surefire-reports/

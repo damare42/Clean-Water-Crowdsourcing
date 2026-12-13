@@ -35,7 +35,7 @@ class AuthApiIT extends AuthApiScenarios {
 
     private static final List<String> TABLES =
             List.of("accounts", "sessions", "revoked_sessions", "login_failures", "security_log", "app_settings",
-                    "source_reports", "purity_reports");
+                    "imports", "source_reports", "purity_reports");
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {

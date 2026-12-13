@@ -91,6 +91,13 @@
             <version>${bucket4j.version}</version>
         </dependency>
         <dependency>
+            <!-- Reads desktop databases for import-sqlite (P4.5), read-only. Only the server uses
+                 it next to the desktop app; cwc-core stays free of it (enforcer rule there). -->
+            <groupId>org.xerial</groupId>
+            <artifactId>sqlite-jdbc</artifactId>
+            <version>${sqlite-jdbc.version}</version>
+        </dependency>
+        <dependency>
             <!-- Generates the OpenAPI document (docs/api/openapi.json); no Swagger UI. The
                  /v3/api-docs endpoint is off unless cwc.openapi.enabled is set. -->
             <groupId>org.springdoc</groupId>
@@ -109,6 +116,20 @@
             <artifactId>cwc-core</artifactId>
             <type>test-jar</type>
             <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- The desktop app's own persistence code writes the desktop databases that the
+                 import tests read. Only its classes: JavaFX and the UI libraries are left out. -->
+            <groupId>edu.cwc</groupId>
+            <artifactId>cwc-desktop</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <dependency>
             <!-- Only used by the integration tests (-Pit) when CWC_TEST_DB_URL is not set and a

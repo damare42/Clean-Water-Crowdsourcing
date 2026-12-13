@@ -50,6 +50,11 @@ public class InMemoryStorageConfiguration {
     }
 
     @Bean
+    InMemoryImportStore importStore() {
+        return new InMemoryImportStore();
+    }
+
+    @Bean
     NoOpTransactionManager transactionManager() {
         return new NoOpTransactionManager();
     }

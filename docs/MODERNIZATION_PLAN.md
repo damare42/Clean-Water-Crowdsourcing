@@ -65,6 +65,6 @@ milestones (P4.0–P4.7) and their acceptance checklists are in
   - [x] P4.2 Reports and history API (schema V2, report endpoints with bounding box and keyset paging, purity history matching the desktop chart)
   - [x] P4.3 Desktop "Server" mode (sign-in page mode choice, remote client over java.net.http, token in memory only, ban message and offline banner)
   - [x] P4.4 Admin and security log over the API (admin endpoints, gap-free log paging, nightly retention job, desktop admin pages in server mode)
-  - [ ] P4.5 SQLite import
+  - [x] P4.5 SQLite import (`import-sqlite`: checked read-only reading, one transaction, dry run, conflict modes, `imports` table in schema V4)
   - [ ] P4.6 Deployment configuration (nothing deployed)
   - [ ] P4.7 Web client

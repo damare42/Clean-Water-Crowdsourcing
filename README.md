@@ -277,9 +277,10 @@ that it opens its database. `tools/make-icons.py` regenerates the app icons in
 ## Server
 
 `cwc-server` is the shared server of Phase 4 (see [docs/PHASE4_PLAN.md](docs/PHASE4_PLAN.md)):
-a JSON API on Spring Boot 4.2 with PostgreSQL 16. So far (milestones P4.1–P4.4) it has
+a JSON API on Spring Boot 4.2 with PostgreSQL 16. So far (milestones P4.1–P4.5) it has
 accounts, registration, login, sessions and the security log, water source and purity
-reports, the purity history, and administration (accounts and the security log). The desktop
+reports, the purity history, administration (accounts and the security log), and an import
+of desktop databases ([`import-sqlite`](#importing-a-desktop-database-server)). The desktop
 app can use it (see [Using a server](#using-a-server)); the web client follows in a later
 milestone. **Nothing is deployed**: you can run it on your own computer, and hosting is
 decided later.
@@ -360,6 +361,93 @@ The password is asked twice on a terminal (not shown while typing), or read from
 line of standard input when piped, or from the file named by `CWC_ADMIN_PASSWORD_FILE`
 (e.g. a container secret). `--first-name` and `--last-name` are optional. The password is
 never echoed or logged. Exit codes: 0 created, 1 refused, 2 wrong arguments.
+
+A further administrator comes from an administrator account of a desktop database, imported
+with `import-sqlite --include-admins` (below), or by SQL.
+
+### Importing a desktop database (server)
+
+`import-sqlite` copies the accounts and reports of a desktop app database (`~/.cwc/cwc.db`,
+schema versions 1 to 3) into the server. It is run by whoever runs the server, once per
+desktop database; there is no synchronisation afterwards. Close the desktop app first (a
+database with an unfinished transaction is refused), and try it with `--dry-run`:
+
+```sh
+export CWC_DB_URL=jdbc:postgresql://localhost:5432/cwc CWC_DB_USER=cwc CWC_DB_PASSWORD='choose-a-password'
+java -jar cwc-server/target/cwc-server-1.0.1-SNAPSHOT.jar import-sqlite ~/cwc.db --dry-run --on-conflict=rename
+```
+
+The report (log prefixes left out: each real line starts with a timestamp, the level and the
+logger name):
+
+```
+DRY RUN, no rows were written. Import of cwc.db (desktop schema version 3, SHA-256 2c9e…c5af) with --on-conflict=rename --dry-run
+Accounts: 3 imported, 1 renamed, 0 merged, 1 skipped, 0 rejected
+  renamed: alice -> alice-2
+  skipped: root: administrator; --include-admins imports administrators
+Water source reports: 5 imported (1 of them without an account), 0 held back (with their account, or because their reporter's name is taken), 0 already on the server, 0 rejected
+  new numbers: 1-5 -> 42-46
+Water purity reports: 3 imported (0 of them without an account), 0 held back (with their account, or because their reporter's name is taken), 0 already on the server, 0 rejected
+  new numbers: 1-3 -> 7-9
+```
+
+Then run it again without `--dry-run`. The options:
+
+| Option | Meaning |
+|---|---|
+| `--dry-run` | Do all the work, print the report (marked "DRY RUN"), then roll everything back: no rows are written, not even to the security log (sequence numbers may be used up) |
+| `--on-conflict=skip` | (default) A desktop account whose username is taken on the server (ignoring case) is left out, **with its reports** (so they are never attributed to someone else) |
+| `--on-conflict=rename` | It is imported under the first free `name-2`, `name-3`, … (free on the server and not the name of another account or reporter in the file); the report lists old → new |
+| `--on-conflict=merge-by-email` | If the server account has the same e-mail address (ignoring case and surrounding spaces), the desktop account's reports go to it and the server account stays as it is (password, role, profile, ban); otherwise as `rename`. E-mail addresses are not verified on either side, so this trusts the file: only merge a file you trust |
+| `--include-admins` | Import administrator accounts as administrators; without it they are skipped (with a line in the report) |
+| `--force` | Import a file that was imported before (same SHA-256); see below |
+
+What is imported:
+
+- **Accounts** keep their username, role, profile and ban. **Passwords:** the desktop's PBKDF2
+  hash is copied as it is (the server uses the same format), so everyone signs in with their old
+  password; a hash with fewer iterations than the server's is upgraded at the next sign-in.
+  Lockout state, sessions, the desktop's settings and its security log are not imported (the
+  desktop file stays the record of its own history).
+- **Reports** get new server numbers (printed as old → new ranges) and keep their time, place,
+  condition and PPM values. They go to the server account their reporter became. Reports whose
+  reporter was deleted on the desktop are imported without an account, under the reporter's
+  name, unless that name (ignoring case) belongs to a server account: then, so that they never
+  appear under someone else's name, `skip` holds them back and the other modes give the reporter
+  a free `name-N` (listed in the report). A report identical to one already on the server (same reporter name, time to the
+  millisecond, place and values) is skipped.
+- **Nothing half-done:** the whole import is one transaction. If anything fails, nothing is
+  written. While an import runs, report filing waits at most 2.5 seconds for it and then
+  answers 503 with `Retry-After` ("The server is busy", which the desktop app shows), so
+  **run imports in a quiet period** (a large file can take a while; a dry run shows how long).
+- **Records:** the `imports` table keeps the file's SHA-256, time, options and the counts, and
+  the security log gets one `IMPORTED` event (actor `import-sqlite`, the file's hash, the counts).
+  The report shows usernames, never e-mail addresses or password hashes.
+- **Again?** The same file is refused unless `--force` is given. With `--force` it is imported
+  as if new and recorded again: with `skip` (the default) the accounts imported last time clash
+  with themselves and are skipped with their reports, and reports without an account are already
+  there, so nothing is duplicated; `merge-by-email` merges the accounts into themselves (no new
+  reports either); `rename` imports everything a second time under new names.
+
+The command first copies the file once into a new private folder in the system's temporary
+directory (owner-only, deleted afterwards) and hashes it while copying, so the recorded SHA-256
+is exactly that of what was imported, even if the original changes meanwhile. It must be a
+regular file (not a link, folder, device or pipe) of at most 1 GB. The copy is also deleted
+when the command is stopped with Ctrl+C or a TERM/HUP signal. An import killed outright
+(`kill -9`, a power cut) can leave its copy behind: a folder named `cwc-import-*` in the
+temporary directory (e.g. `/tmp`), readable only by the user who ran it, holding the whole
+desktop database (password hashes and e-mail addresses). It can be deleted; the next import
+deletes such folders of the same user once they are a day old. The copy is checked before
+anything is read: it must be an SQLite database written by the desktop
+app (known schema version, exactly its tables and columns, SQLite's integrity check), and it is
+opened read-only with extensions and attached databases switched off. Every row is checked with
+the app's own rules (usernames, including invisible characters, e-mail addresses, names,
+coordinates, PPM ranges, dates, password hash format, sizes); a row that fails is listed as
+rejected with the reason and left out, with the reports of a rejected account. Exit codes: 0
+imported, 1 nothing written (not a desktop database, damaged, already imported, or the import
+failed and was rolled back), 2 wrong arguments, 3 imported but some rows were rejected. If the
+database refuses a write, the command prints only the SQLState and the constraint or table
+name, never the row's values (its database connection does not ask the server for them).
 
 ### Configuration
 
@@ -511,9 +599,12 @@ while it is out of date):
 `./mvnw verify` runs the server's tests without a database: the acceptance scenarios
 (registration, login, lockout, rate limits, revocation, CSRF, headers, errors, the role ×
 endpoint matrix for reports, history parity with the core on random data, the admin API) run over
-real HTTP against the whole server with in-memory storage. The integration tests run the
-same scenarios, the repository contract tests and schema checks against a real
-PostgreSQL 16, plus the security log's retention job and paging under concurrent writers:
+real HTTP against the whole server with in-memory storage; the `import-sqlite` tests check
+desktop databases written by the desktop app's own persistence code and malformed or hostile
+files. The integration tests run the same scenarios, the repository contract tests and schema
+checks against a real PostgreSQL 16, plus the security log's retention job, paging under
+concurrent writers, and `import-sqlite` end to end (imported users sign in through the API,
+dry runs and failures write no rows):
 
 ```sh
 sudo pg_ctlcluster 16 main start
@@ -720,11 +811,14 @@ cwc-core/                       Plain Java (java.base and java.logging only), sh
                                 SecurityLog, permission checks (AccessControl)
   src/test/java/                JUnit 5 tests; the repository contract tests and test
                                 utilities are also published as a test-jar for cwc-desktop
-cwc-server/                     The shared server (Spring Boot; depends on cwc-core, never on cwc-desktop)
-  src/main/java/server/         ServerApplication (also runs create-admin); auth (sessions,
-                                tokens, password change), web (API controllers, security
-                                filters and headers, errors, rate limits), persistence
-                                (PostgreSQL repositories), cli, config
+cwc-server/                     The shared server (Spring Boot; depends on cwc-core, never on cwc-desktop;
+                                only its tests use cwc-desktop's persistence code, to write
+                                desktop databases for the import tests)
+  src/main/java/server/         ServerApplication (also runs create-admin and import-sqlite);
+                                auth (sessions, tokens, password change), web (API controllers,
+                                security filters and headers, errors, rate limits), persistence
+                                (PostgreSQL repositories), importer (desktop database import),
+                                cli, config
   src/main/resources/db/migration  Flyway migrations (PostgreSQL schema)
   src/test/java/                Hermetic tests (in-memory storage) and *IT integration tests
                                 against PostgreSQL (-Pit)
