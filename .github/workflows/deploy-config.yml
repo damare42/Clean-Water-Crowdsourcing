@@ -1,0 +1,130 @@
+name: Deployment configuration
+
+# Builds the server image and checks deploy/compose.yaml. Nothing is pushed to a registry and
+# nothing is deployed: the stack only runs inside this job, without Caddy (which would need a
+# real domain), and is removed at the end. Runs only when something that goes into the image
+# or the deployment files changes.
+on:
+  push:
+    paths:
+      - 'deploy/**'
+      - 'cwc-server/**'
+      - 'cwc-core/**'
+      - '**/pom.xml'
+      - 'mvnw'
+      - '.mvn/**'
+      - '.dockerignore'
+      - '.github/workflows/deploy-config.yml'
+  pull_request:
+    paths:
+      - 'deploy/**'
+      - 'cwc-server/**'
+      - 'cwc-core/**'
+      - '**/pom.xml'
+      - 'mvnw'
+      - '.mvn/**'
+      - '.dockerignore'
+      - '.github/workflows/deploy-config.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: deploy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the image (no push)
+        working-directory: .
+        run: docker build -f deploy/Dockerfile -t cwc-server:local .
+
+      - name: The image runs as a non-root user
+        run: |
+          user="$(docker image inspect -f '{{.Config.User}}' cwc-server:local)"
+          echo "image user: $user"
+          test "$user" = "cwc:cwc"
+          test "$(docker run --rm --entrypoint id cwc-server:local -u)" = "10001"
+
+      - name: compose config refuses missing settings
+        # The example file has no values: Compose must refuse, first for the domain, and with a
+        # domain but no passwords, for the passwords.
+        run: |
+          if docker compose --env-file .env.example config >/dev/null 2>&1; then
+            echo "docker compose config accepted the empty example settings" >&2
+            exit 1
+          fi
+          if CWC_DOMAIN=cwc.example.org CWC_ACME_EMAIL=ops@example.org \
+              docker compose --env-file .env.example config >/dev/null 2>&1; then
+            echo "docker compose config accepted empty passwords" >&2
+            exit 1
+          fi
+
+      - name: Throwaway settings for this job
+        # Random values, masked in the log; they only exist in this job.
+        run: |
+          for name in CWC_POSTGRES_PASSWORD CWC_DB_MIGRATION_PASSWORD CWC_DB_PASSWORD; do
+            value="$(openssl rand -hex 24)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+          echo "CWC_DOMAIN=cwc.example.org" >> "$GITHUB_ENV"
+          echo "CWC_ACME_EMAIL=ops@example.org" >> "$GITHUB_ENV"
+
+      - name: docker compose config
+        run: docker compose --env-file .env.example config --quiet
+
+      - name: Caddyfile
+        run: |
+          docker run --rm -e CWC_DOMAIN -e CWC_ACME_EMAIL \
+            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Start the database and the server
+        # The first start runs postgres-init/10-roles.sh (two roles, the database); the server
+        # migrates as the owner and runs as the runtime role. --wait waits for both health checks.
+        run: docker compose --env-file .env.example up -d --no-build --wait --wait-timeout 240 db server
+
+      - name: Check the running stack
+        run: |
+          docker compose --env-file .env.example logs server > server.log
+          grep -F 'Database roles: migrations as cwc_owner, the server as cwc_app' server.log
+          if grep -F 'append-only protection only stops accidents' server.log; then
+            echo "the server warned about its database role" >&2
+            exit 1
+          fi
+          test "$(docker compose --env-file .env.example exec -T server id -u)" = "10001"
+          docker compose --env-file .env.example exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d cwc -At -c \
+            "select has_table_privilege('cwc_app', 'security_log', 'INSERT'),
+                    has_table_privilege('cwc_app', 'security_log', 'DELETE'),
+                    has_table_privilege('cwc_app', 'security_log', 'TRUNCATE')" | tee privileges.txt
+          test "$(cat privileges.txt)" = "t|f|f"
+
+      - name: create-admin in the container
+        # As the README describes it; the password comes from standard input (one line).
+        run: |
+          password="Ci$(openssl rand -hex 12)"
+          echo "::add-mask::$password"
+          printf '%s\n' "$password" | docker compose --env-file .env.example run --rm -T server \
+            create-admin --id admin --email admin@example.org
+
+      - name: Backup
+        run: |
+          docker compose --env-file .env.example run --rm backup
+          # The backup directory belongs to root (the container's user), mode 0700.
+          sudo ls -l backups
+          sudo ls backups | grep -E '^cwc-cwc-[0-9]{8}T[0-9]{6}Z\.dump$'
+
+      - name: Logs
+        if: always()
+        run: docker compose --env-file .env.example logs --no-color db server || true
+
+      - name: Remove the stack
+        if: always()
+        run: docker compose --env-file .env.example down --volumes --remove-orphans || true

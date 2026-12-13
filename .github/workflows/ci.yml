@@ -35,6 +35,31 @@ jobs:
           name: surefire-reports
           path: '**/target/surefire-reports/'
 
+  secret-scan:
+    # gitleaks over the whole git history. The binary is pinned by version and SHA-256 (from the
+    # release's checksums file) instead of a third-party action.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.28.0
+      GITLEAKS_SHA256: a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check --strict -
+          tar -xzf gitleaks.tar.gz gitleaks
+
+      - name: Scan for secrets
+        run: '"$RUNNER_TEMP/gitleaks" git --no-banner --redact --exit-code 1 .'
+
   server-integration:
     # cwc-server's integration tests (*IT, -Pit) against a throwaway PostgreSQL 16, as in
     # production with two roles (split: a schema owner that migrates and a restricted runtime
