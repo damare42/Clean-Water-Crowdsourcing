@@ -226,7 +226,9 @@ file name, time, options, whether it was forced, and the report's counts as JSON
 
 **Web headers** (P4.1 sets them for every response, including errors, firewall rejections and
 the 413 of the body limit; P4.7 relies on them)
-- **Strict CSP:** `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://<tile-host>; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'`
+- **Strict CSP:** `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: <tile origin>; connect-src 'self' <tile origin>; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'`
+  (since P4.7a: `default-src 'none'`, and the tile origin comes from `CWC_TILE_URL`, exactly
+  one scheme, host and port, never a wildcard; `data:` is for Leaflet's empty tile image)
 - **HSTS** on every response while secure cookies are on (production runs behind a TLS proxy).
 - `nosniff`; `Referrer-Policy: same-origin`; `X-Frame-Options: DENY`; `Permissions-Policy: geolocation=(self), camera=(), microphone=()`; `Cache-Control: no-store`
 
@@ -1075,7 +1077,57 @@ stays an owner action (decision 4). Notes on how it was built:
   beyond `docker compose config`; the image workflow is path-filtered, so if it is ever made a
   required check, pull requests that do not touch its paths would wait for it.
 
-### P4.7 — Web client (later)
+### P4.7 — Web client
+
+**Status: P4.7a done** (commits P4.7a1–P4.7a6); **P4.7b open** (report forms, profile,
+administration pages). Notes on how P4.7a was built:
+
+- **Pages** (`server.web.pages`): Spring MVC with Thymeleaf. Each page is a shell; its ES
+  module (`static/js`) reads `/api/v1`, so the API's permissions, paging, messages and errors
+  apply unchanged, and data only reaches the DOM as text (`textContent`, no `innerHTML`). Pages:
+  `/signin`, `/register`, `/map`, `/reports/source[/{n}]`, `/reports/purity[/{n}]`,
+  `/history`. The navigation and the 403 follow the account's permissions; a page denial is
+  recorded like an API denial (`DenialThrottle`). Errors on pages are pages (403, 404, 500),
+  the API keeps its problem details.
+- **Sessions:** a signed-out browser asking for a page is redirected to `/signin`; with a
+  session the server ended it adds the revocation reason (`?reason=banned`), with an unknown or
+  expired cookie `?reason=expired`. The sign-in page shows only known reasons. A 401 from the
+  API in a script does the same. Desktop requests are never redirected.
+- **CSRF:** the token is in a `<meta>` element of every page and sent in `X-CSRF-TOKEN` on
+  every write, sign-in and sign-out included; a script refreshes it once on a CSRF 403. Found
+  and fixed on the way: Spring Security's `CsrfAuthenticationStrategy` cleared the token on
+  every authenticated request (so a write right after another request failed); the CSRF
+  configuration now uses `NullAuthenticatedSessionStrategy`, and the token is replaced at
+  sign-in and sign-out as before (regression test in `AuthApiScenarios`).
+- **Map:** the desktop's Leaflet 1.9.4 and time-zone table are copied from cwc-desktop at
+  build time (`maven-resources-plugin`), so there is one copy in the repository. Markers and
+  legend use the desktop's colours; the attribution is built with DOM calls from the parsed
+  `CWC_TILE_ATTRIBUTION`. Markers are not focusable; the panel of reports in view is the
+  keyboard (and non-map) way, with **Show on map** opening the popup and focusing its link.
+- **Tile provider** (`TileProvider`): `CWC_TILE_URL` (placeholders `{z}`, `{x}`, `{y}`, `{r}`,
+  `{key}`; no `{s}`), `CWC_TILE_ATTRIBUTION` (text, entities, `<a href="http(s)://…">` only),
+  `CWC_TILE_MAX_ZOOM`, `CWC_TILE_KEY` (a public key, restricted by domain at the provider).
+  Unset: OpenStreetMap's tiles with a start-up WARN. Anything else is refused at start-up
+  with the variable's name. Replaces `CWC_TILE_HOST`.
+- **Location:** browser geolocation only after **Use my location**; fallback (and the start
+  view when there are no reports) is the time zone's area from the shared table. No IP lookup.
+- **Tests:** hermetic `WebPagesTest` (redirects and reasons, role matrix with denials, 404
+  pages, CSP and markup without inline code, assets without a session, CSRF) and
+  `TileProviderTest`; `web-e2e/` (Playwright 1.63.0 with its Chromium, axe-core 4.14.1,
+  pinned in `package-lock.json`): 27 tests covering each role's flow and the role matrix, a
+  banned account, an expired session, lockout and registration errors, the CSP (header,
+  markup, the violation listener itself, tiles only from the configured origin), CSRF, a
+  keyboard-only flow, axe (wcag2a/aa, wcag21a/aa, best practices; no serious or critical
+  findings) and screenshots at 375, 768 and 1440 px without sideways scrolling (and, from
+  768 px, no page scrolling on the map). Every test fails on a CSP violation, a console error
+  or an uncaught page error. CI: `.github/workflows/web-e2e.yml` (path-filtered).
+- **Deviations:** Playwright's own Chromium instead of an installed Chrome (CI installs it
+  with `npx playwright install --with-deps chromium` at the lockfile's version); the purity
+  history is in P4.7a, not P4.7b; `default-src 'none'` instead of `'self'`; `connect-src`
+  also allows the tile origin (Leaflet does not need it, but a provider's vector or JSON
+  styles would); static files are served without long-lived caching (`no-store`, as every
+  response) until P4.7b adds versioned asset URLs.
+
 
 **Proposed approach (confirm when P4.7 starts):**
 - Server-rendered pages (Spring MVC + Thymeleaf) with small vanilla ES modules.

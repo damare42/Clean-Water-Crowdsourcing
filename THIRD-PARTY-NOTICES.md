@@ -16,11 +16,18 @@ at the end of this file.
 | Leaflet | 1.9.4 | BSD-2-Clause | inside `app/cwc-desktop-*.jar` at `web/leaflet/` (licence in `web/leaflet/LICENSE`); text below |
 | IANA Time Zone Database (zone coordinates) | 2026e | Public domain | `geo/zone-coordinates.tsv` inside `app/cwc-desktop-*.jar` |
 
+The server's web client serves the same two files to browsers: `cwc-server-*.jar` (and the
+server image) contains Leaflet 1.9.4 at `BOOT-INF/classes/static/leaflet/` (licence in
+`LICENSE` there) and the zone coordinates at `BOOT-INF/classes/static/geo/`, copied from
+cwc-desktop at build time.
+
 Not shipped, but used at run time:
 
 - **OpenStreetMap tiles.** The map downloads tiles from `tile.openstreetmap.org`. Map data
   © OpenStreetMap contributors, available under the Open Database License (ODbL)
   1.0, https://www.openstreetmap.org/copyright. The app shows this attribution on the map.
+  The server's web client uses the tile provider its operator configures (`CWC_TILE_URL`,
+  with that provider's attribution); OpenStreetMap's tiles only when none is set.
 - **ipapi.co** (approximate location, can be switched off in Profile → Privacy): see its terms
   at https://ipapi.co/terms/.
 
