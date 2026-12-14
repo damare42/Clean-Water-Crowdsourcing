@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Sign in')}"></head>
+<body class="page-auth">
+<header th:replace="~{layout :: header}"></header>
+<main id="main" class="auth" tabindex="-1">
+    <div class="card auth-card">
+        <h1>Sign in</h1>
+        <div th:if="${notice != null}" id="notice" th:class="${notice.alert} ? 'notice notice-alert' : 'notice'"
+             th:attr="role=${notice.alert} ? 'alert' : 'status'" th:text="${notice.message}">Notice</div>
+        <form id="signin-form" class="form" method="post" novalidate>
+            <div class="field">
+                <label for="username">Username</label>
+                <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none"
+                       spellcheck="false" required maxlength="200">
+            </div>
+            <div class="field">
+                <label for="password">Password</label>
+                <input id="password" name="password" type="password" autocomplete="current-password" required
+                       maxlength="200">
+            </div>
+            <p id="form-error" class="form-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn-primary">Sign in</button>
+        </form>
+        <p class="auth-switch">No account yet? <a th:href="@{/register}">Register</a></p>
+    </div>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script type="module" th:src="@{/assets/js/signin.js}"></script>
+</body>
+</html>

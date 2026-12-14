@@ -37,7 +37,9 @@ import java.util.Set;
  *         requests are exempt (see {@link RequestClient});</li>
  *     <li>strict security headers on every response;</li>
  *     <li>401 and 403 as problem responses;</li>
- *     <li>request bodies limited to 16 KB; the client address resolved once per request.</li>
+ *     <li>request bodies limited to 16 KB; the client address resolved once per request;</li>
+ *     <li>the web client's pages ({@link WebPages}) send signed-out visitors to the sign-in
+ *         page instead of answering 401.</li>
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)
@@ -80,9 +82,16 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/error").permitAll()
+                        // The web client: its files, and the pages a signed-out visitor needs.
+                        .requestMatchers(HttpMethod.GET, "/assets/**", "/signin", "/register").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((request, response, ex) -> {
+                            if (WebPages.isPage(request)) {
+                                // A web page: to the sign-in page, which says why if a session ended.
+                                response.sendRedirect(WebPages.signInLocation(request));
+                                return;
+                            }
                             // A token whose session the server ended: say why (e.g. the ban message).
                             if (request.getAttribute(SessionAuthenticationFilter.REVOCATION)
                                     instanceof Revocation reason) {

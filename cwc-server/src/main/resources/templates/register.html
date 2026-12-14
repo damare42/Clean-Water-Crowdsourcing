@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Register')}"></head>
+<body class="page-auth">
+<header th:replace="~{layout :: header}"></header>
+<main id="main" class="auth" tabindex="-1">
+    <div class="card auth-card">
+        <h1>Register</h1>
+        <form id="register-form" class="form" method="post" novalidate>
+            <div class="field">
+                <label for="username">Username</label>
+                <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none"
+                       spellcheck="false" required maxlength="200">
+            </div>
+            <div class="field">
+                <label for="accountType">Account type</label>
+                <select id="accountType" name="accountType" required aria-describedby="accountType-help">
+                    <option th:each="type : ${accountTypes}" th:value="${type.name()}" th:text="${type}">User</option>
+                </select>
+                <p id="accountType-help" class="help">Workers also file purity reports; Managers also see the purity
+                    history.</p>
+            </div>
+            <div class="field-row">
+                <div class="field">
+                    <label for="firstName">First name</label>
+                    <input id="firstName" name="firstName" type="text" autocomplete="given-name" required
+                           maxlength="200">
+                </div>
+                <div class="field">
+                    <label for="lastName">Last name</label>
+                    <input id="lastName" name="lastName" type="text" autocomplete="family-name" required
+                           maxlength="200">
+                </div>
+            </div>
+            <div class="field">
+                <label for="email">Email</label>
+                <input id="email" name="email" type="email" autocomplete="email" required maxlength="200">
+            </div>
+            <div class="field">
+                <label for="password">Password</label>
+                <input id="password" name="password" type="password" autocomplete="new-password" required
+                       maxlength="200" aria-describedby="password-help">
+                <p id="password-help" class="help">At least 6 characters, letters and digits only.</p>
+            </div>
+            <div class="field">
+                <label for="confirm">Confirm password</label>
+                <input id="confirm" name="confirm" type="password" autocomplete="new-password" required
+                       maxlength="200">
+            </div>
+            <p id="form-error" class="form-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn-primary">Register</button>
+        </form>
+        <p class="auth-switch">Already registered? <a th:href="@{/signin}">Sign in</a></p>
+    </div>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script type="module" th:src="@{/assets/js/register.js}"></script>
+</body>
+</html>

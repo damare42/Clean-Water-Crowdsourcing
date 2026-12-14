@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${heading})}"></head>
+<body class="page-error">
+<header th:replace="~{layout :: header}"></header>
+<main id="main" class="content" tabindex="-1">
+    <h1 th:text="${heading}">Not Found</h1>
+    <p th:text="${message}">There is no such page.</p>
+    <p><a th:href="${account != null} ? @{/map} : @{/signin}"
+          th:text="${account != null} ? 'Back to the map' : 'Sign in'">Back</a></p>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script th:if="${account != null}" type="module" th:src="@{/assets/js/layout.js}"></script>
+</body>
+</html>
