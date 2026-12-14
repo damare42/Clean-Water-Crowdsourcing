@@ -11,6 +11,6 @@ class PostgresSettingsRepositoryIT extends SettingsRepositoryContract {
     @Override
     protected SettingsRepository createRepository() {
         TestDatabase.reset();
-        return new JdbcSettingsRepository(TestDatabase.jdbc());
+        return new JdbcSettingsRepository(TestDatabase.runtimeJdbc());
     }
 }

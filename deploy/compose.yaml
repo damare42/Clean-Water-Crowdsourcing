@@ -1,0 +1,219 @@
+# Clean Water Crowdsourcing: the server, PostgreSQL 16 and Caddy (automatic HTTPS) on one host.
+#
+#   cd deploy
+#   cp .env.example .env              # then fill in the domain and the e-mail address
+#   install -d -m 0700 secrets        # three passwords, one file each (README, "Run your own server")
+#   for name in postgres_password db_migration_password db_password; do
+#     (umask 022 && openssl rand -hex 32 > "secrets/$name")
+#   done
+#   docker compose up -d --build
+#   docker compose run --rm server create-admin --id admin --email you@example.org
+#
+# Run "docker compose" in this directory: it reads the settings from .env here.
+#
+# Only Caddy publishes ports (80 and 443). The server and the database sit on internal networks
+# without internet access. The passwords are files in deploy/secrets (never committed), mounted
+# as Docker secrets under /run/secrets, never environment variables. The "migrate" service runs
+# the migrations as the schema owner and exits; the long-running server never gets the owner's
+# password. See the README, "Run your own server". Nothing here is deployed anywhere by the
+# repository.
+
+name: cwc
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      # The superuser is only used by the init script and for maintenance by hand.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      # Read by postgres-init/10-roles.sh on the first start (an empty data volume).
+      CWC_DB_NAME: ${CWC_DB_NAME:-cwc}
+      CWC_DB_MIGRATION_USER: ${CWC_DB_MIGRATION_USER:-cwc_owner}
+      CWC_DB_USER: ${CWC_DB_USER:-cwc_app}
+    secrets:
+      - postgres_password
+      - db_migration_password
+      - db_password
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - database
+    healthcheck:
+      # Over TCP: while the init script runs, PostgreSQL listens on its socket only, so the
+      # server does not start before the roles and the database exist.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d \"$${CWC_DB_NAME}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    shm_size: 128mb
+
+  # Runs the migrations as the schema owner, then exits; the server starts only after it
+  # succeeded. "docker compose up" runs it again each time (nothing to do: it exits at once).
+  migrate:
+    build: &server-build
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: cwc-server:local
+    command: ["migrate"]
+    restart: "no"
+    environment:
+      CWC_DB_URL: jdbc:postgresql://db:5432/${CWC_DB_NAME:-cwc}
+      # Two roles (README, "Database roles"): the owner migrates and grants to CWC_DB_USER.
+      CWC_DB_MIGRATION_USER: ${CWC_DB_MIGRATION_USER:-cwc_owner}
+      CWC_DB_USER: ${CWC_DB_USER:-cwc_app}
+      TZ: ${TZ:-UTC}
+    secrets:
+      # Read as a property (spring.config.import configtree): the file name is the variable name.
+      - source: db_migration_password
+        target: CWC_DB_MIGRATION_PASSWORD
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - database
+    healthcheck:
+      disable: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  server:
+    build: *server-build
+    image: cwc-server:local
+    restart: unless-stopped
+    environment:
+      CWC_DB_URL: jdbc:postgresql://db:5432/${CWC_DB_NAME:-cwc}
+      # The runtime role only. The migrate service has migrated; the server checks the schema
+      # version at start-up and refuses migration credentials (CWC_DB_MIGRATIONS=external).
+      CWC_DB_USER: ${CWC_DB_USER:-cwc_app}
+      CWC_DB_MIGRATIONS: external
+      # Only Caddy's fixed address on the proxy network may set X-Forwarded-For.
+      CWC_TRUSTED_PROXIES: ${CWC_PROXY_ADDRESS:-172.30.80.10}
+      CWC_SECURE_COOKIES: "true"
+      CWC_SECURITY_LOG_RETENTION_DAYS: ${CWC_SECURITY_LOG_RETENTION_DAYS:-365}
+      TZ: ${TZ:-UTC}
+    secrets:
+      # Read as a property (spring.config.import configtree): the file name is the variable name.
+      - source: db_password
+        target: CWC_DB_PASSWORD
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - database
+      - proxy
+    healthcheck:
+      # The image's check (bash /dev/tcp, no curl needed), more often while starting.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
+    read_only: true
+    tmpfs:
+      # The only writable place. Not noexec: import-sqlite's SQLite driver loads its native
+      # library from here.
+      - /tmp:exec,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      CWC_DOMAIN: ${CWC_DOMAIN:?Set CWC_DOMAIN in deploy/.env (see deploy/.env.example)}
+      CWC_ACME_EMAIL: ${CWC_ACME_EMAIL:?Set CWC_ACME_EMAIL in deploy/.env (see deploy/.env.example)}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      server:
+        condition: service_healthy
+    networks:
+      public: {}
+      proxy:
+        ipv4_address: ${CWC_PROXY_ADDRESS:-172.30.80.10}
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+
+  # A backup on demand (README, "Backups"), not started by "up":
+  #   docker compose run --rm backup
+  # writes deploy/backups/cwc-<database>-<UTC time>.dump and keeps the newest CWC_BACKUP_KEEP.
+  backup:
+    profiles: ["backup"]
+    image: postgres:16
+    entrypoint: ["bash", "/usr/local/bin/cwc-backup.sh"]
+    environment:
+      PGHOST: db
+      PGDATABASE: ${CWC_DB_NAME:-cwc}
+      PGUSER: ${CWC_DB_MIGRATION_USER:-cwc_owner}
+      CWC_BACKUP_PASSWORD_FILE: /run/secrets/db_migration_password
+      CWC_BACKUP_DIR: /backups
+      CWC_BACKUP_KEEP: ${CWC_BACKUP_KEEP:-14}
+    secrets:
+      - db_migration_password
+    volumes:
+      - ./backup.sh:/usr/local/bin/cwc-backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - database
+    security_opt:
+      - no-new-privileges:true
+
+# One file each, written by you (README, "Run your own server"): deploy/secrets is mode 0700, so
+# no other user of this machine can read the files, and the files are mode 0644, so that the
+# containers' users (postgres in db, uid 10001 in migrate and server) can read the ones mounted
+# into them. Docker mounts them with the host's owner and mode; 0600 would make them unreadable
+# for those users. Each container sees only the secrets listed for it.
+secrets:
+  # The PostgreSQL superuser (only for the first-start script and maintenance by hand).
+  postgres_password:
+    file: ./secrets/postgres_password
+  # The migration role, which owns the schema: db (first start), migrate and backup only.
+  db_migration_password:
+    file: ./secrets/db_migration_password
+  # The runtime role the server connects as: db (first start) and server.
+  db_password:
+    file: ./secrets/db_password
+
+networks:
+  # Caddy's way out (ACME certificates) and in (ports 80/443).
+  public: {}
+  # Caddy to the server only; no internet access.
+  proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${CWC_PROXY_SUBNET:-172.30.80.0/24}
+  # The server to the database only; no internet access.
+  database:
+    internal: true
+
+volumes:
+  db-data: {}
+  caddy-data: {}
+  caddy-config: {}

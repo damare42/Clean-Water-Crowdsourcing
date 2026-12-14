@@ -1,0 +1,76 @@
+# Example Fly.io configuration (https://fly.io/docs/reference/configuration/) for the server.
+# Nothing is deployed by this repository: deploying is an owner action with your own Fly.io
+# account. Review every value first, then, from the repository root:
+#
+#   fly launch --no-deploy --copy-config --config deploy/fly.toml   # creates the app (pick a name)
+#   fly secrets set --config deploy/fly.toml CWC_DB_URL=... CWC_DB_PASSWORD=...
+#   (migrate, below)
+#   fly deploy --config deploy/fly.toml --dockerfile deploy/Dockerfile .
+#
+# Secrets (fly secrets set; never in this file). App secrets reach every machine of the app,
+# so the owner's password is deliberately not one of them:
+#   CWC_DB_URL                 jdbc:postgresql://<database host>:5432/cwc (no user or password
+#                              in the URL; on Fly's private network, e.g. <db-app>.flycast)
+#   CWC_DB_PASSWORD            the runtime role's password
+#
+# Database (PostgreSQL 16): Fly Managed Postgres or a Postgres app of your own. Create the two
+# roles and the database as in the README ("Database roles"), connected as the database's
+# administrative user (e.g. "fly postgres connect" or "fly mpg connect"):
+#   create role cwc_owner login password '<long random password>';
+#   create role cwc_app login password '<another long random password>';
+#   create database cwc owner cwc_owner;
+#   revoke all on database cwc from public;
+#   grant connect, temporary on database cwc to cwc_owner;
+#   grant connect on database cwc to cwc_app;
+#
+# Migrations (CWC_DB_MIGRATIONS=external): before the first deploy and before every deploy of a
+# newer version, run them from your own machine through a tunnel, with the image built from the
+# same commit (the owner's password is typed, not in argv or in Fly):
+#   fly proxy 15432:5432 -a <db-app> &
+#   docker build -f deploy/Dockerfile -t cwc-server:local .
+#   read -rs CWC_DB_MIGRATION_PASSWORD && export CWC_DB_MIGRATION_PASSWORD
+#   docker run --rm --network host -e CWC_DB_MIGRATION_PASSWORD \
+#     -e CWC_DB_URL=jdbc:postgresql://localhost:15432/cwc \
+#     -e CWC_DB_USER=cwc_app -e CWC_DB_MIGRATION_USER=cwc_owner cwc-server:local migrate
+# A server whose schema is behind refuses to start and names the missing versions. Simpler but
+# weaker: a release_command = "migrate" under [deploy] needs the owner's password as an app
+# secret, which every machine then holds; for that, remove CWC_DB_MIGRATIONS below (the server
+# would refuse the password), set CWC_DB_MIGRATION_USER = "cwc_owner" and the secret
+# CWC_DB_MIGRATION_PASSWORD. If your database plan gives you only one user, use that user as
+# CWC_DB_USER without CWC_DB_MIGRATIONS: the server then runs with one role and warns at start-up.
+#
+# Client addresses: Fly's proxy connects from its own private addresses and adds
+# X-Forwarded-For. Set CWC_TRUSTED_PROXIES to the range it connects from (check Fly's
+# documentation), or the rate limits and the security log see the proxy's address.
+#
+# Backups: deploy/backup.sh from any machine with pg_dump 16 that can reach the database
+# (e.g. through "fly proxy 5432:5432 -a <db-app>").
+
+app = "cwc-server-example"
+primary_region = "fra"
+
+[env]
+  CWC_PORT = "8080"
+  CWC_SECURE_COOKIES = "true"
+  CWC_DB_USER = "cwc_app"
+  CWC_DB_MIGRATIONS = "external"
+  CWC_SECURITY_LOG_RETENTION_DAYS = "365"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # The nightly maintenance job runs inside the server: keep one machine running.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "90s"
+    interval = "15s"
+    timeout = "5s"
+    method = "GET"
+    path = "/actuator/health/readiness"
+
+[[vm]]
+  memory = "1gb"
+  cpus = 1

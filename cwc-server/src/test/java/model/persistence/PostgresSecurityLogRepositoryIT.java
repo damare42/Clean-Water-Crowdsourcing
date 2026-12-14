@@ -14,6 +14,6 @@ class PostgresSecurityLogRepositoryIT extends SecurityLogRepositoryContract {
     @Override
     protected SecurityLogRepository createRepository() {
         TestDatabase.reset();
-        return new JdbcSecurityLogRepository(TestDatabase.jdbc(), TestDatabase.transactions(), Clock.systemUTC());
+        return new JdbcSecurityLogRepository(TestDatabase.runtimeJdbc(), TestDatabase.runtimeTransactions(), Clock.systemUTC());
     }
 }

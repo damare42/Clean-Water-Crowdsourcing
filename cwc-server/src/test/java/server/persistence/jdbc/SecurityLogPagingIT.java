@@ -41,8 +41,8 @@ class SecurityLogPagingIT {
     @BeforeEach
     void setUp() {
         TestDatabase.reset();
-        db = TestDatabase.jdbc();
-        tx = TestDatabase.transactions();
+        db = TestDatabase.runtimeJdbc();
+        tx = TestDatabase.runtimeTransactions();
         log = new JdbcSecurityLogRepository(db, tx, Clock.systemUTC());
     }
 

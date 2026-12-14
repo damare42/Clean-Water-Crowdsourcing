@@ -13,6 +13,6 @@ class PostgresAccountRepositoryIT extends AccountRepositoryContract {
     @Override
     protected AccountRepository createRepository() {
         TestDatabase.reset();
-        return new JdbcAccountRepository(TestDatabase.jdbc(), TestDatabase.transactions(), Clock.systemUTC());
+        return new JdbcAccountRepository(TestDatabase.runtimeJdbc(), TestDatabase.runtimeTransactions(), Clock.systemUTC());
     }
 }

@@ -1,8 +1,10 @@
 package server.persistence.jdbc;
 
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -20,6 +22,30 @@ import java.time.Clock;
 @ConditionalOnProperty(prefix = "cwc", name = "storage", havingValue = "postgres", matchIfMissing = true)
 @EnableScheduling
 public class JdbcPersistenceConfiguration {
+
+    /** Set by the {@code migrate} command: the process only migrates the schema. */
+    public static final String MIGRATE_ONLY = "cwc.db.migrate-only";
+
+    /** Flyway as the migration role, grants for the runtime role (see {@link DatabaseRoles}). */
+    @Bean
+    DatabaseRoles databaseRoles(Environment environment) {
+        return DatabaseRoles.from(environment);
+    }
+
+    /**
+     * Warns at start-up if the server's role could change the security log. Not for the
+     * {@code migrate} command, which never connects as the runtime role (it may not even have
+     * its password).
+     */
+    @Bean
+    SmartInitializingSingleton databaseRoleCheck(JdbcClient jdbc, Environment environment) {
+        boolean migrateOnly = environment.getProperty(MIGRATE_ONLY, Boolean.class, false);
+        return () -> {
+            if (!migrateOnly) {
+                DatabaseRoles.check(jdbc);
+            }
+        };
+    }
 
     @Bean
     JdbcAccountRepository accountRepository(JdbcClient jdbc, PlatformTransactionManager txManager, Clock clock) {

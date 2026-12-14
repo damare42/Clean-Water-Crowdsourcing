@@ -39,6 +39,12 @@ public final class JdbcSecurityLogRepository implements SecurityLogRepository, S
     /** How long {@code login_failures} rows are kept; far longer than any lockout window. */
     public static final java.time.Duration LOGIN_FAILURE_RETENTION = java.time.Duration.ofDays(1);
 
+    /**
+     * Events younger than this are never deleted: {@code security_log_retain} (V5) clamps its
+     * cutoff to it, whoever calls it.
+     */
+    public static final java.time.Duration MIN_RETENTION = java.time.Duration.ofDays(30);
+
     /** Makes rows commit in id order (see {@link #insertRow}). */
     private static final long ORDER_LOCK = 0x4357_4353_4543_4c47L;
 
@@ -238,19 +244,18 @@ public final class JdbcSecurityLogRepository implements SecurityLogRepository, S
 
     /**
      * The security log's retention: deletes the events from before the given time, and only
-     * those. This is the only code that may delete from the log: it turns the append-only
-     * trigger's exception on ({@code cwc.retention_job = 'on'}) for its own transaction only.
+     * those, through the {@code security_log_retain} function (V5), which runs with the schema
+     * owner's rights: the runtime role itself may not delete from the log. The function never
+     * deletes events younger than {@link #MIN_RETENTION} and turns the append-only trigger's
+     * exception on for its own delete only. This is the only code that deletes from the log.
      *
      * @return how many events were deleted
      */
     public int deleteEventsBefore(Instant before) {
         Objects.requireNonNull(before, "before");
-        Integer deleted = ownTx.execute(status -> {
-            jdbc.sql("select set_config('cwc.retention_job', 'on', true)").query(String.class).single();
-            return jdbc.sql("delete from security_log where occurred_at < :before")
-                    .param("before", Timestamps.of(before))
-                    .update();
-        });
-        return deleted == null ? 0 : deleted;
+        Long deleted = ownTx.execute(status -> jdbc.sql("select security_log_retain(:before)")
+                .param("before", Timestamps.of(before))
+                .query(Long.class).single());
+        return deleted == null ? 0 : Math.toIntExact(deleted);
     }
 }

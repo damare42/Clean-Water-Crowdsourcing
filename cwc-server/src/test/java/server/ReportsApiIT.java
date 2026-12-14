@@ -31,7 +31,7 @@ class ReportsApiIT extends ReportsApiScenarios {
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", TestDatabase::url);
+        TestDatabase.register(registry);
     }
 
     @Override

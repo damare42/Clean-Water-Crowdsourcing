@@ -1,0 +1,15 @@
+# The build context of deploy/Dockerfile (docker build -f deploy/Dockerfile .): only what the
+# server build needs. Everything else (git history, IDE files, local databases, deploy/.env,
+# build output) stays on this computer.
+*
+!mvnw
+!.mvn/
+!pom.xml
+!cwc-core/
+!cwc-desktop/
+!cwc-server/
+**/target/
+**/*.db
+**/*.db-journal
+**/*.db-wal
+cwc-desktop/src/packaging/
