@@ -467,7 +467,7 @@ abstract class AuthApiScenarios {
         for (Response r : responses) {
             String where = r.status() + " " + r.body();
             String csp = r.header("Content-Security-Policy").orElse("");
-            assertTrue(csp.contains("default-src 'self'") && csp.contains("frame-ancestors 'none'")
+            assertTrue(csp.contains("default-src 'none'") && csp.contains("frame-ancestors 'none'")
                     && csp.contains("object-src 'none'") && csp.contains("base-uri 'none'"), where + " CSP " + csp);
             assertEquals("nosniff", r.header("X-Content-Type-Options").orElse(""), where);
             assertEquals("same-origin", r.header("Referrer-Policy").orElse(""), where);
