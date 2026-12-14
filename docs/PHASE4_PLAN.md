@@ -1079,7 +1079,7 @@ stays an owner action (decision 4). Notes on how it was built:
 
 ### P4.7 — Web client
 
-**Status: P4.7a done** (commits P4.7a1–P4.7a6); **P4.7b open** (report forms, profile,
+**Status: P4.7a done** (commits P4.7a1–P4.7a7); **P4.7b open** (report forms, profile,
 administration pages). Notes on how P4.7a was built:
 
 - **Pages** (`server.web.pages`): Spring MVC with Thymeleaf. Each page is a shell; its ES
@@ -1127,6 +1127,24 @@ administration pages). Notes on how P4.7a was built:
   also allows the tile origin (Leaflet does not need it, but a provider's vector or JSON
   styles would); static files are served without long-lived caching (`no-store`, as every
   response) until P4.7b adds versioned asset URLs.
+- **Fixed after review (P4.7a7, a P4.1 bug):** a CSRF token of the right length that could
+  not be un-masked (bytes that are not UTF-8 afterwards, e.g. a random value or a real token
+  with its first character changed) made `POST /api/v1/auth/login`, or any other write, answer
+  500 with an ERROR stack trace, without signing in. `HeaderOnlyCsrfTokenRequestHandler` now
+  treats it as a missing token: the ordinary 403 problem, a DEBUG line at most (regression
+  test in `AuthApiScenarios`, hermetic and -Pit).
+
+**P4.7b work list** (besides the report forms, the profile and password change, and the
+administration pages):
+- Show usernames inside `<bdi>` (report lists, popups, the header), as the desktop admin
+  tables spell out invisible characters, so a name with text-direction characters cannot
+  reorder the text around it.
+- History chart: axis labels legible at 375 px, and sensible tick values.
+- Widen the path filter of `.github/workflows/web-e2e.yml` to all of `cwc-desktop/src/main`
+  (the jar is built with `-am`, so any desktop source change can break the build).
+- A page for a report number that does not exist answers a real 404 (today: 200, and the
+  script says "There is no such report.").
+- Versioned asset URLs with long-lived caching (today every response is `no-store`).
 
 
 **Proposed approach (confirm when P4.7 starts):**

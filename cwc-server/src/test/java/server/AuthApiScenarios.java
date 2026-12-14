@@ -513,6 +513,37 @@ abstract class AuthApiScenarios {
     }
 
     @Test
+    void aCsrfTokenThatDoesNotDecodeIsAnOrdinaryRefusal(CapturedOutput output) {
+        ApiClient web = browser();
+        String real = web.fetchCsrf();
+        web.forgetCsrf();
+        // A masked token is base64url(key || (token XOR key)) with a 36-byte token. Both values
+        // have the right length, but un-masking gives bytes that are not UTF-8 (the first byte
+        // gets its high bit set), which Spring reports with an IllegalArgumentException.
+        byte[] masked = new byte[72];
+        new java.util.Random(47).nextBytes(masked);
+        masked[0] = 0;
+        masked[36] = (byte) 0xFF;
+        String random = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(masked);
+        // Changing the first character flips the high bit of the first key byte: 'A' (0) for
+        // a character of value 32 or more, '_' (63) otherwise.
+        int first = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".indexOf(real.charAt(0));
+        String altered = (first >= 32 ? "A" : "_") + real.substring(1);
+        for (String token : List.of(random, altered)) {
+            Response r = web.post("/api/v1/auth/login", json("username", "nobody", "password", PASSWORD),
+                    "X-CSRF-TOKEN", token);
+            assertEquals(403, r.status(), r::toString);
+            assertEquals("application/problem+json", r.header("Content-Type").orElse(""), r::toString);
+            assertEquals("The CSRF token is missing or not valid", r.detail());
+        }
+        assertFalse(output.getAll().contains("Decoding failed"), output::getAll);
+        assertFalse(output.getAll().lines().anyMatch(line -> line.contains(" ERROR ")), output::getAll);
+        web.fetchCsrf();
+        assertEquals(401, web.post("/api/v1/auth/login", json("username", "nobody", "password", PASSWORD))
+                .status(), "the real token still works");
+    }
+
+    @Test
     void aCsrfTokenStaysValidWhileTheBrowserMakesOtherRequests() {
         ApiClient web = browser();
         web.fetchCsrf();

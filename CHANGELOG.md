@@ -103,6 +103,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   strategy), so a write right after another request was refused; the token now stays valid
   until sign-in or sign-out replaces it.
 - If the runtime grants migration fails, the start-up error names it instead of "version null".
+- A CSRF token of the right length that could not be decoded (e.g. a random value) made the
+  server answer 500 and log an error, also without signing in; it is now the ordinary 403
+  "The CSRF token is missing or not valid".
 
 ## [1.0.0] - 2026-11-29
 
