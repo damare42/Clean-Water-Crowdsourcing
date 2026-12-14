@@ -512,6 +512,25 @@ abstract class AuthApiScenarios {
         assertEquals(200, desk.patch("/api/v1/me", profile).status(), "Bearer requests need no CSRF token");
     }
 
+    @Test
+    void aCsrfTokenStaysValidWhileTheBrowserMakesOtherRequests() {
+        ApiClient web = browser();
+        web.fetchCsrf();
+        assertEquals(201, web.post("/api/v1/auth/register", registration("pagey", AccountType.User, PASSWORD))
+                .status());
+        web.fetchCsrf();
+        // A web page reads data (and loads its files) between getting the token and using it.
+        for (String path : List.of("/api/v1/auth/me", "/api/v1/source-reports?limit=5", "/api/v1/auth/me")) {
+            Response read = web.get(path);
+            assertEquals(200, read.status(), read::toString);
+            assertTrue(read.setCookies().stream().noneMatch(c -> c.startsWith("__Host-cwc_csrf=")),
+                    path + " leaves the CSRF cookie alone: " + read.setCookies());
+        }
+        Response changed = web.patch("/api/v1/me", json("phone", "555-0101"));
+        assertEquals(200, changed.status(), changed::toString);
+        assertEquals(204, web.post("/api/v1/auth/logout", null).status(), "the same token still works");
+    }
+
     // Errors and validation
 
     @Test

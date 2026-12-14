@@ -12,6 +12,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.firewall.RequestRejectedHandler;
@@ -62,7 +63,12 @@ public class SecurityConfiguration {
                 .formLogin(f -> f.disable())
                 .logout(l -> l.disable())
                 .requestCache(c -> c.disable())
+                // The CSRF token is renewed at sign-in (AuthController), not on every signed-in
+                // request: without a session, Spring's default strategy would see each request as
+                // a new authentication and replace the token, so a browser's token would stop
+                // working after its next request.
                 .csrf(c -> c.csrfTokenRepository(csrfTokens).requireCsrfProtectionMatcher(csrfRequired)
+                        .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())
                         .csrfTokenRequestHandler(new HeaderOnlyCsrfTokenRequestHandler()))
                 .headers(h -> {
                     h.defaultsDisabled();
