@@ -61,6 +61,11 @@
             <artifactId>spring-boot-starter-security</artifactId>
         </dependency>
         <dependency>
+            <!-- Server-rendered pages of the web client (P4.7). -->
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-thymeleaf</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
@@ -146,6 +151,47 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${server.surefire.version}</version>
+            </plugin>
+            <plugin>
+                <!-- The web client (P4.7) serves the desktop app's copy of Leaflet and its time zone
+                     table: copied into static/ at build time, so there is one copy in the sources. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>web-client-leaflet</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/static/leaflet</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/../cwc-desktop/src/main/resources/web/leaflet</directory>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>web-client-zones</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/static/geo</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/../cwc-desktop/src/main/resources/geo</directory>
+                                    <includes>
+                                        <include>zone-coordinates.tsv</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <!-- Executable jar: java -jar cwc-server-<version>.jar [create-admin ...] -->

@@ -12,6 +12,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.firewall.RequestRejectedHandler;
@@ -36,7 +37,9 @@ import java.util.Set;
  *         requests are exempt (see {@link RequestClient});</li>
  *     <li>strict security headers on every response;</li>
  *     <li>401 and 403 as problem responses;</li>
- *     <li>request bodies limited to 16 KB; the client address resolved once per request.</li>
+ *     <li>request bodies limited to 16 KB; the client address resolved once per request;</li>
+ *     <li>the web client's pages ({@link WebPages}) send signed-out visitors to the sign-in
+ *         page instead of answering 401.</li>
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)
@@ -62,7 +65,12 @@ public class SecurityConfiguration {
                 .formLogin(f -> f.disable())
                 .logout(l -> l.disable())
                 .requestCache(c -> c.disable())
+                // The CSRF token is renewed at sign-in (AuthController), not on every signed-in
+                // request: without a session, Spring's default strategy would see each request as
+                // a new authentication and replace the token, so a browser's token would stop
+                // working after its next request.
                 .csrf(c -> c.csrfTokenRepository(csrfTokens).requireCsrfProtectionMatcher(csrfRequired)
+                        .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())
                         .csrfTokenRequestHandler(new HeaderOnlyCsrfTokenRequestHandler()))
                 .headers(h -> {
                     h.defaultsDisabled();
@@ -74,9 +82,16 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/error").permitAll()
+                        // The web client: its files, and the pages a signed-out visitor needs.
+                        .requestMatchers(HttpMethod.GET, "/assets/**", "/signin", "/register").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((request, response, ex) -> {
+                            if (WebPages.isPage(request)) {
+                                // A web page: to the sign-in page, which says why if a session ended.
+                                response.sendRedirect(WebPages.signInLocation(request));
+                                return;
+                            }
                             // A token whose session the server ended: say why (e.g. the ban message).
                             if (request.getAttribute(SessionAuthenticationFilter.REVOCATION)
                                     instanceof Revocation reason) {

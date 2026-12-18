@@ -30,6 +30,12 @@ public final class SessionAuthenticationFilter extends OncePerRequestFilter {
      */
     public static final String REVOCATION = SessionAuthenticationFilter.class.getName() + ".revocation";
 
+    /**
+     * Request attribute: {@code Boolean.TRUE} if the request carried a token that is not (or no
+     * longer) valid, e.g. an expired session; a web page then says that the session ended.
+     */
+    public static final String STALE_TOKEN = SessionAuthenticationFilter.class.getName() + ".stale";
+
     private final SessionService sessions;
     private final String cookieName;
     private final SecurityContextHolderStrategy contexts = SecurityContextHolder.getContextHolderStrategy();
@@ -51,6 +57,7 @@ public final class SessionAuthenticationFilter extends OncePerRequestFilter {
                 context.setAuthentication(new SessionAuthentication(session.get()));
                 contexts.setContext(context);
             } else {
+                request.setAttribute(STALE_TOKEN, Boolean.TRUE);
                 sessions.revocation(token).ifPresent(reason -> request.setAttribute(REVOCATION, reason));
             }
         }

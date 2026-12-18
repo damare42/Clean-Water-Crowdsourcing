@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head((${kind == 'source'} ? 'Water source report #' : 'Water purity report #') + ${number})}"></head>
+<body class="page-report">
+<header th:replace="~{layout :: header}"></header>
+<main id="main" class="content" tabindex="-1">
+    <p class="breadcrumb"><a th:href="@{/reports/{kind}(kind=${kind})}"
+                             th:text="${kind == 'source'} ? 'Water source reports' : 'Water purity reports'">Reports</a></p>
+    <h1 th:text="(${kind == 'source'} ? 'Water source report #' : 'Water purity report #') + ${number}">Report</h1>
+    <p id="report-status" class="status-line" role="status">Loading the report&hellip;</p>
+    <div id="report" class="card report-card" th:attr="data-kind=${kind},data-number=${number}" hidden>
+        <dl id="report-fields" class="fields"></dl>
+        <p class="actions">
+            <a id="show-on-map" class="btn" th:href="@{/map(focus=${kind} + ':' + ${number})}">Show on map</a>
+            <a id="history-here" class="btn" th:if="${withHistory}" th:href="@{/history}">Purity history here</a>
+        </p>
+    </div>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script type="module" th:src="@{/assets/js/report.js}"></script>
+</body>
+</html>

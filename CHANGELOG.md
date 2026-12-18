@@ -65,6 +65,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Render and Fly.io examples. README: "Run your own server".
 - CI builds the image and starts the Compose stack's database and server (no push), and scans
   the history for secrets with gitleaks.
+- Web client, read-only part (P4.7a): the server serves a website. Sign-in, registration and
+  sign-out with the API's messages; a map of the reports (Leaflet, markers coloured by
+  condition as in the desktop app) with a panel listing the reports in view; the water source
+  and purity report lists with "Load more" and each report's page; the purity history as a
+  chart and a table. Pages follow the account type (403 page otherwise, recorded like API
+  denials); a signed-out visitor goes to the sign-in page, with the reason when the server
+  ended the session. "Use my location" asks the browser only on a click; otherwise the map
+  starts at the reports or the time zone's area. No inline scripts or styles; keyboard and
+  screen-reader friendly; laid out for phones, tablets and desktops.
+- The web client's map tiles are configurable: `CWC_TILE_URL`, `CWC_TILE_ATTRIBUTION`,
+  `CWC_TILE_MAX_ZOOM` and `CWC_TILE_KEY` (a public browser key); without them the map uses
+  OpenStreetMap's tiles and the server warns that this is for development only. Also in the
+  Compose stack's settings.
+- Browser tests (`web-e2e/`, Playwright and axe-core) and a CI workflow that runs them against
+  PostgreSQL 16 with a mock tile server.
 
 ### Changed
 - The security log keeps events for at least 30 days: `CWC_SECURITY_LOG_RETENTION_DAYS`
@@ -79,6 +94,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   separators (U+2028, U+2029) as line breaks.
 - `cwc-core` may only use the `java.base` and `java.logging` JDK modules (compiler check).
 - The release workflow builds and tests only the desktop app and the core.
+- `CWC_TILE_HOST` is replaced by `CWC_TILE_URL` (and its companions above). The
+  Content-Security-Policy now starts with `default-src 'none'` and allows the tile origin for
+  images and data (`img-src`, `connect-src`), never a wildcard.
+
+### Fixed
+- A browser's CSRF token was cleared by every signed-in request (Spring Security's session
+  strategy), so a write right after another request was refused; the token now stays valid
+  until sign-in or sign-out replaces it.
+- If the runtime grants migration fails, the start-up error names it instead of "version null".
+- A CSRF token of the right length that could not be decoded (e.g. a random value) made the
+  server answer 500 and log an error, also without signing in; it is now the ordinary 403
+  "The CSRF token is missing or not valid".
 
 ## [1.0.0] - 2026-11-29
 

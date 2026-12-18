@@ -282,8 +282,9 @@ accounts, registration, login, sessions and the security log, water source and p
 reports, the purity history, administration (accounts and the security log), an import
 of desktop databases ([`import-sqlite`](#importing-a-desktop-database-server)), and the
 files to run it for others ([Run your own server](#run-your-own-server)). The desktop
-app can use it (see [Using a server](#using-a-server)); the web client follows in a later
-milestone. **Nothing is deployed**: you can run it on your own computer or your own server,
+app can use it (see [Using a server](#using-a-server)), and so can a browser: the
+[web client](#web-client) (P4.7a: sign-in, registration, the map, the report lists and
+details, the purity history; submitting and editing follow in P4.7b). **Nothing is deployed**: you can run it on your own computer or your own server,
 and hosting is decided later.
 
 ### Using a server
@@ -324,6 +325,74 @@ table). Switch back with **This computer only**. In server mode:
   5 seconds for a connection and 15 seconds for a whole answer, and never follows redirects.
   Requests to the server run in the background, so the window never waits for the network.
   An answer that arrives after you signed out (or signed in again) is ignored.
+
+### Web client
+
+The server is also a website: open its address (e.g. `http://localhost:8080` when you
+[run it locally](#run-it-locally)) in a browser, then sign in or register. What you see
+follows your account type, as in the desktop app:
+
+- **Map** (everyone): water source reports as pins and, for workers and managers, purity
+  reports as dots, coloured by condition as in the desktop app. The panel beside the map lists
+  the reports in view (newest 50) with **Show on map**; it is also the keyboard way to the
+  markers. **Use my location** asks the browser for your position (only after you click it);
+  without it the map shows all reports, or, while there are none, the area of your time zone. The server never
+  looks up where you are from your address.
+- **Water sources**, **Purity reports** (workers, managers): the reports, newest first, with
+  **Load more**, and each report's page.
+- **Purity history** (managers): the monthly averages of virus or contaminant PPM within a
+  radius of a place, as a chart and a table.
+- **Sign out**, and the same messages as the API and the desktop app: wrong id or password,
+  locked, banned, too many attempts. When the server ends your session (30 minutes unused,
+  12 hours at most, banned, deleted, password changed, signed out everywhere), the next page
+  or action takes you to the sign-in page with the reason.
+
+Submitting and editing reports, the profile and the administration pages follow in P4.7b;
+until then use the desktop app for them.
+
+**Browsers:** current Chrome, Edge, Firefox and Safari (the pages use JavaScript modules;
+without JavaScript they only say that it is needed). The browser tests run in Chromium.
+The pages are laid out for phones, tablets and desktops, and made for the keyboard alone and
+screen readers (labels, landmarks, a skip link, visible focus, the report list as the
+alternative to the map); the browser tests check them with axe-core.
+
+**Security:** the pages load scripts and styles only from the server itself (no inline code,
+`default-src 'none'`), images and data only from the server and the one configured tile
+host, and send the CSRF token in the `X-CSRF-TOKEN` header with every change, sign-in and
+sign-out included. Report data reaches the page as text only.
+
+#### Map tiles
+
+The map needs a tile provider. Without settings it uses OpenStreetMap's own tile servers,
+whose [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) does not
+allow that for a public site, so the server logs a warning at start-up. Before you open the
+site to others, choose a provider and set:
+
+```sh
+export CWC_TILE_URL='https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key={key}'
+export CWC_TILE_ATTRIBUTION='<a href="https://www.maptiler.com/copyright/">&copy; MapTiler</a> <a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap contributors</a>'
+export CWC_TILE_KEY=...        # MapTiler: Account, API keys
+export CWC_TILE_MAX_ZOOM=19    # optional
+```
+
+- **MapTiler** ([maptiler.com](https://www.maptiler.com/)): as above.
+- **Stadia Maps** ([stadiamaps.com](https://stadiamaps.com/)):
+  `https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png?api_key={key}` with
+  `&copy; <a href="https://stadiamaps.com/">Stadia Maps</a> &copy; <a href="https://openmaptiles.org/">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>`
+  (Stadia can also authorise by domain, without `{key}` and `CWC_TILE_KEY`).
+- **Your own tile server** (e.g. raster tiles from OpenMapTiles data with tileserver-gl):
+  `https://tiles.example.org/{z}/{x}/{y}.png` and the credit its data needs, e.g.
+  `&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>`.
+
+Rules: `https://` only (`http://` only for `localhost` and `127.0.0.1`), the placeholders
+`{z}`, `{x}`, `{y}`, `{r}` (high-resolution suffix) and `{key}`, no `{s}` sub-domains (the
+Content-Security-Policy names exactly one tile host, never a wildcard). The server refuses
+to start with a URL or credit line it does not accept, and says why.
+
+**The key is public.** A browser key is sent to every visitor's browser and can be read by
+anyone; it is not a secret and cannot be hidden. Restrict it in the provider's account to
+your site's domain (MapTiler: "Allowed HTTP origins"; Stadia: domain authentication), and
+set a usage limit if the provider offers one.
 
 ### Run it locally
 
@@ -547,7 +616,10 @@ Everything is set with environment variables; secrets only ever come from the en
 | `CWC_PORT` | `8080` | HTTP port |
 | `CWC_TRUSTED_PROXIES` | (none) | Comma-separated IP addresses or CIDR ranges of reverse proxies whose `X-Forwarded-For` is trusted for the client address (rate limits, security log). Without it the connection's address is used. |
 | `CWC_SECURE_COOKIES` | `true` | `__Host-` cookies with the `Secure` flag, and HSTS. Set to `false` only to try the cookie (browser) flow over plain `http://localhost`; the desktop flow (Bearer token) does not need it. |
-| `CWC_TILE_HOST` | (none) | Map tile host allowed in the Content-Security-Policy (`img-src`), for the web client (P4.7) |
+| `CWC_TILE_URL` | (none: OpenStreetMap) | The web client's map tiles, a URL template such as `https://tiles.example.org/{z}/{x}/{y}.png` ([Map tiles](#map-tiles)). Its origin is the only tile host the Content-Security-Policy allows. Unset, the map uses OpenStreetMap's tile servers, for development only (the server warns at start-up). |
+| `CWC_TILE_ATTRIBUTION` | (none) | The provider's required credit line, shown on the map; required with `CWC_TILE_URL`. Text, entities such as `&copy;`, and `<a href="https://...">` links only. |
+| `CWC_TILE_MAX_ZOOM` | `19` | The provider's highest zoom level (1–24) |
+| `CWC_TILE_KEY` | (none) | The provider's **public** browser key, put into `{key}` in `CWC_TILE_URL`. Every visitor can see it: restrict it to your domain in the provider's account. |
 | `CWC_OPENAPI_ENABLED` | `false` | Serve the OpenAPI document at `/v3/api-docs` |
 | `CWC_ADMIN_PASSWORD_FILE` | (none) | `create-admin` only: read the password from this file |
 | `CWC_SECRETS_DIR` | `/run/secrets` | Directory of settings as files (Docker secrets): a file named like a variable, e.g. `CWC_DB_PASSWORD`, holds its value (a trailing newline is ignored). A variable that is also set in the environment wins. Ignored if the directory does not exist. |
@@ -621,6 +693,7 @@ The settings in `deploy/.env` (the template is `deploy/.env.example`; git ignore
 | `CWC_DB_MIGRATION_USER` | `cwc_owner` | The migration role (owns the schema) |
 | `CWC_DB_USER` | `cwc_app` | The runtime role (the server connects as it) |
 | `CWC_SECURITY_LOG_RETENTION_DAYS` | `365` | As in [Configuration](#configuration) |
+| `CWC_TILE_URL`, `CWC_TILE_ATTRIBUTION`, `CWC_TILE_KEY`, `CWC_TILE_MAX_ZOOM` | (none: OpenStreetMap), `19` | The web client's map tiles, passed to the server as they are ([Map tiles](#map-tiles)); choose a provider before you open the site to others |
 | `CWC_BACKUP_KEEP` | `14` | Backups kept by `docker compose run --rm backup` |
 | `TZ` | `UTC` | The server's time zone (the nightly housekeeping runs at 03:17) |
 | `CWC_PROXY_SUBNET`, `CWC_PROXY_ADDRESS` | `172.30.80.0/24`, `172.30.80.10` | The internal network between Caddy and the server, and Caddy's address on it; change both only if the subnet clashes with yours |
@@ -851,6 +924,30 @@ export CWC_TEST_DB_RUNTIME_USER=cwc_test_app CWC_TEST_DB_RUNTIME_PASSWORD=test
 ./mvnw -Pit verify
 ```
 
+**Browser tests** (`web-e2e/`, Playwright and axe-core, Node.js 20 or newer) drive the
+[web client](#web-client) in Chromium against the server jar, a scratch PostgreSQL database
+and a local mock tile server: each account type's pages, the role matrix, banned accounts and
+expired sessions, CSRF, no Content-Security-Policy violations or console errors, a
+keyboard-only flow, axe-core (no serious or critical findings), and screenshots at 375, 768
+and 1440 px without sideways scrolling. The database must be empty; the tests register their
+own accounts:
+
+```sh
+sudo -u postgres psql -c "create role cwc_e2e_owner login password 'test'" \
+  -c "create role cwc_e2e_app login password 'test'" -c "create database cwc_e2e owner cwc_e2e_owner"
+./mvnw -pl cwc-server -am package -DskipTests
+cd web-e2e
+npm ci
+npx playwright install chromium     # once; add --with-deps on a fresh Linux machine
+export CWC_E2E_DB_URL=jdbc:postgresql://localhost:5432/cwc_e2e
+export CWC_E2E_DB_USER=cwc_e2e_app CWC_E2E_DB_PASSWORD=test
+export CWC_E2E_DB_MIGRATION_USER=cwc_e2e_owner CWC_E2E_DB_MIGRATION_PASSWORD=test
+npx playwright test                 # report: npx playwright show-report
+```
+
+Screenshots go to `web-e2e/test-results/screenshots` (or `CWC_E2E_SCREENSHOTS`). CI runs the
+browser tests in the "Web client" workflow when the server or the web client changes.
+
 ## Data storage
 
 The app keeps everything in one SQLite file (via the bundled
@@ -1052,9 +1149,15 @@ cwc-server/                     The shared server (Spring Boot; depends on cwc-c
                                 security filters and headers, errors, rate limits), persistence
                                 (PostgreSQL repositories), importer (desktop database import),
                                 cli, config
+  src/main/java/server/web/pages  The web client's pages (Thymeleaf), navigation, error pages
+  src/main/resources/templates/   Page templates (no inline scripts or styles)
+  src/main/resources/static/      The web client's scripts (ES modules), styles and icon; the
+                                build adds Leaflet and the time-zone table from cwc-desktop
   src/main/resources/db/migration  Flyway migrations (PostgreSQL schema)
   src/test/java/                Hermetic tests (in-memory storage) and *IT integration tests
                                 against PostgreSQL (-Pit)
+web-e2e/                        Browser tests of the web client (Playwright, axe-core), with a
+                                mock tile server; package-lock.json pins the versions
 cwc-desktop/                    The JavaFX desktop app (depends on cwc-core)
   src/main/java/fxapp/          Application entry point (fxapp.Main), navigation and theme
                                 (Theme); AppContext builds the services and opens the
@@ -1093,6 +1196,8 @@ docs/api/openapi.json           Generated OpenAPI document of the server API
                                 secret scan, on push and pull request
 .github/workflows/deploy-config.yml  GitHub Actions: builds the server image and tries the
                                 Compose stack (no push, no deploy), on changes to what goes in
+.github/workflows/web-e2e.yml   GitHub Actions: the browser tests against PostgreSQL 16, on
+                                changes to the server or the web client
 .github/workflows/release.yml   GitHub Actions: installers for all three systems; GitHub Release on v* tags
 LICENSE, THIRD-PARTY-NOTICES.md The project's MIT licence and the licences of bundled software
 cwc-desktop/src/packaging/      Installer icons and the OpenJFX licence and component notices
@@ -1102,6 +1207,6 @@ cwc-desktop/src/packaging/      Installer icons and the OpenJFX licence and comp
 
 Clean Water Crowdsourcing is released under the [MIT License](LICENSE).
 It bundles third-party software (OpenJFX, AtlantaFX, Ikonli, the SQLite JDBC driver,
-Leaflet and IANA time-zone data, plus a Java runtime in the installers), each under its own
-licence; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Map data is
+Leaflet and IANA time-zone data, plus a Java runtime in the installers; the server jar also
+contains Leaflet and the time-zone table, for the web client), each under its own licence; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Map data is
 &copy; OpenStreetMap contributors (ODbL).

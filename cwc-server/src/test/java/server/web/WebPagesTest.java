@@ -1,0 +1,267 @@
+package server.web;
+
+import model.Account;
+import model.AccountType;
+import model.service.AccountService;
+import model.service.AuthService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import server.support.ApiClient;
+import server.support.ApiClient.Response;
+import server.support.HermeticServerTest;
+import server.support.InMemoryServerAccountRepository;
+import server.support.InMemoryServerEventLog;
+import server.support.InMemorySessionRepository;
+import server.support.InMemoryStorageConfiguration;
+import server.support.SettableClock;
+import server.support.TestAddresses;
+
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static server.support.ApiClient.json;
+
+/**
+ * The web client's pages (P4.7a) over real HTTP with in-memory storage: who is sent to the
+ * sign-in page and why, the role matrix, error pages, the security headers and the markup
+ * rules the Content-Security-Policy relies on. The browser behaviour itself is tested by
+ * web-e2e (Playwright).
+ */
+@HermeticServerTest
+class WebPagesTest {
+
+    private static final String PASSWORD = "Secret123";
+    private static final String HTML = "text/html";
+    private static final List<String> PAGES = List.of("/map", "/reports/source", "/reports/source/1",
+            "/reports/purity", "/reports/purity/1", "/history");
+
+    @LocalServerPort
+    int port;
+    @Autowired
+    SettableClock clock;
+    @Autowired
+    AuthService auth;
+    @Autowired
+    AccountService accountService;
+    @Autowired
+    InMemorySessionRepository memorySessions;
+    @Autowired
+    InMemoryServerAccountRepository memoryAccounts;
+    @Autowired
+    InMemoryStorageConfiguration.ResettableSecurityLogRepository memoryLog;
+    @Autowired
+    InMemoryServerEventLog memoryEvents;
+
+    @BeforeEach
+    void startClean() {
+        memorySessions.clear();
+        memoryAccounts.clear();
+        memoryLog.clear();
+        memoryEvents.clear();
+        clock.set(SettableClock.START);
+    }
+
+    private ApiClient browser() {
+        return ApiClient.browser(port, TestAddresses.next());
+    }
+
+    private static Response page(ApiClient client, String path) {
+        return client.get(path, "Accept", HTML);
+    }
+
+    /** A browser signed in to a new account of this type. */
+    private ApiClient signedIn(String username, AccountType type) {
+        ApiClient web = browser();
+        web.fetchCsrf();
+        Response r;
+        if (type == AccountType.Admin) {
+            auth.createFirstAdministrator(username, "Root", "Admin", "root@example.org", "root@example.org",
+                    PASSWORD.toCharArray(), PASSWORD.toCharArray());
+            r = web.post("/api/v1/auth/login", json("username", username, "password", PASSWORD));
+            assertEquals(200, r.status(), r::toString);
+        } else {
+            r = web.post("/api/v1/auth/register", json("username", username, "accountType", type.name(),
+                    "firstName", "Alice", "lastName", "Smith", "email", username + "@example.org",
+                    "password", PASSWORD));
+            assertEquals(201, r.status(), r::toString);
+        }
+        web.fetchCsrf();
+        return web;
+    }
+
+    private int permissionDenials() {
+        return (int) memoryLog.findNewestFirst(100_000).stream()
+                .filter(e -> e.type().name().equals("PERMISSION_DENIED")).count();
+    }
+
+    @Test
+    void signedOutVisitorsAreSentToTheSignInPage() {
+        ApiClient web = browser();
+        for (String path : PAGES) {
+            Response r = page(web, path);
+            assertEquals(302, r.status(), path);
+            assertEquals("/signin", r.header("Location").orElseThrow(), path);
+        }
+        Response home = page(web, "/");
+        assertEquals(302, home.status());
+        assertTrue(home.header("Location").orElseThrow().endsWith("/signin"), home.headers().toString());
+
+        assertEquals(200, page(web, "/signin").status());
+        assertEquals(200, page(web, "/register").status());
+        // The API still answers with a problem, and the desktop app is never redirected.
+        Response api = web.get("/api/v1/source-reports");
+        assertEquals(401, api.status());
+        assertTrue(api.header("Content-Type").orElseThrow().startsWith("application/problem+json"), api::toString);
+        Response desktop = ApiClient.desktop(port, TestAddresses.next()).get("/");
+        assertEquals(401, desktop.status(), desktop::toString);
+    }
+
+    @Test
+    void anEndedSessionIsExplainedOnTheSignInPage() {
+        ApiClient web = signedIn("idler", AccountType.User);
+        assertEquals(200, page(web, "/map").status());
+        clock.advance(Duration.ofMinutes(31));
+        Response expired = page(web, "/map");
+        assertEquals(302, expired.status());
+        assertEquals("/signin?reason=expired", expired.header("Location").orElseThrow());
+
+        ApiClient banned = signedIn("banny", AccountType.User);
+        Account admin = Account.create(AccountType.Admin, "root", "Root", "Admin", "root@example.org");
+        accountService.setBanned(admin, "banny", true);
+        Response r = page(banned, "/reports/source");
+        assertEquals(302, r.status());
+        assertEquals("/signin?reason=banned", r.header("Location").orElseThrow());
+
+        Response notice = page(browser(), "/signin?reason=banned");
+        assertTrue(notice.body().contains("role=\"alert\""), notice::toString);
+        // Only known reasons are shown: anything else is not echoed.
+        Response unknown = page(browser(), "/signin?reason=%3Cb%3Ehello%3C%2Fb%3E");
+        assertEquals(200, unknown.status());
+        assertFalse(unknown.body().contains("hello"), unknown::toString);
+    }
+
+    @Test
+    void everyPageFollowsThePermissionMatrix() {
+        Map<AccountType, List<String>> allowed = new LinkedHashMap<>();
+        allowed.put(AccountType.User, List.of("/map", "/reports/source", "/reports/source/1"));
+        allowed.put(AccountType.Worker, List.of("/map", "/reports/source", "/reports/source/1",
+                "/reports/purity", "/reports/purity/1"));
+        allowed.put(AccountType.Manager, PAGES);
+        allowed.put(AccountType.Admin, List.of("/map", "/reports/source", "/reports/source/1"));
+
+        for (Map.Entry<AccountType, List<String>> entry : allowed.entrySet()) {
+            AccountType type = entry.getKey();
+            ApiClient web = signedIn(type.name().toLowerCase(), type);
+            for (String path : PAGES) {
+                int denials = permissionDenials();
+                Response r = page(web, path);
+                if (entry.getValue().contains(path)) {
+                    assertEquals(200, r.status(), type + " " + path);
+                    assertEquals(denials, permissionDenials(), type + " " + path);
+                } else {
+                    assertEquals(403, r.status(), type + " " + path);
+                    assertTrue(r.header("Content-Type").orElseThrow().startsWith(HTML), type + " " + path);
+                    assertTrue(r.body().contains("Your account type may not see this page."), r::toString);
+                    assertTrue(permissionDenials() >= denials, type + " " + path);
+                }
+            }
+            // The navigation shows exactly the allowed list pages.
+            String map = page(web, "/map").body();
+            assertEquals(entry.getValue().contains("/reports/purity"), map.contains("href=\"/reports/purity\""), type::name);
+            assertEquals(entry.getValue().contains("/history"), map.contains("href=\"/history\""), type::name);
+            // Signed in, the sign-in pages lead to the map.
+            assertEquals("/map", page(web, "/signin").header("Location").orElseThrow().replaceAll("^https?://[^/]+", ""));
+        }
+        assertTrue(permissionDenials() > 0, "page denials are recorded like API denials");
+    }
+
+    @Test
+    void unknownPagesAndReportNumbersAreNotFoundPages() {
+        ApiClient web = signedIn("walker", AccountType.Manager);
+        for (String path : List.of("/nowhere", "/reports/source/abc", "/reports/purity/0", "/reports/source/1234567890")) {
+            Response r = page(web, path);
+            assertEquals(404, r.status(), path);
+            assertTrue(r.header("Content-Type").orElseThrow().startsWith(HTML), path);
+            assertTrue(r.body().contains("There is no such page."), path);
+        }
+        Response api = web.get("/api/v1/nowhere");
+        assertEquals(404, api.status());
+        assertTrue(api.header("Content-Type").orElseThrow().startsWith("application/problem+json"), api::toString);
+    }
+
+    @Test
+    void pagesCarryTheSecurityHeadersAndNoInlineCode() {
+        ApiClient manager = signedIn("marker", AccountType.Manager);
+        Map<String, Response> pages = new LinkedHashMap<>();
+        pages.put("/signin", page(browser(), "/signin"));
+        pages.put("/register", page(browser(), "/register"));
+        pages.put("/nowhere", page(manager, "/nowhere"));
+        for (String path : PAGES) {
+            pages.put(path, page(manager, path));
+        }
+        Pattern script = Pattern.compile("<script\\b([^>]*)>(.*?)</script>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
+        for (Map.Entry<String, Response> entry : pages.entrySet()) {
+            String path = entry.getKey();
+            Response r = entry.getValue();
+            String csp = r.header("Content-Security-Policy").orElseThrow();
+            assertTrue(csp.startsWith("default-src 'none'; script-src 'self'; style-src 'self';"), csp);
+            assertTrue(csp.contains("frame-ancestors 'none'") && csp.contains("base-uri 'none'")
+                    && csp.contains("form-action 'self'"), csp);
+            assertFalse(csp.contains("*"), csp);
+            assertTrue(csp.contains("img-src 'self' data: https://tile.openstreetmap.org;"), csp);
+            assertEquals("DENY", r.header("X-Frame-Options").orElseThrow(), path);
+            assertTrue(r.header("Cache-Control").orElseThrow().contains("no-store"), path);
+
+            String html = r.body();
+            Matcher m = script.matcher(html);
+            int scripts = 0;
+            while (m.find()) {
+                scripts++;
+                assertTrue(m.group(1).matches("(?s).*\\bsrc=\"/assets/[^\"]+\\.js\".*"), path + ": " + m.group(1));
+                assertEquals("", m.group(2).strip(), path + ": no inline script");
+            }
+            if (!path.equals("/nowhere")) {
+                assertTrue(scripts > 0, path + " has its script");
+                assertTrue(html.contains("<meta name=\"csrf-token\" content=\""), path + ": the CSRF token for the scripts");
+            }
+            assertFalse(Pattern.compile("<style\\b", Pattern.CASE_INSENSITIVE).matcher(html).find(), path);
+            assertFalse(Pattern.compile("\\sstyle\\s*=", Pattern.CASE_INSENSITIVE).matcher(html).find(), path);
+            assertFalse(Pattern.compile("\\son[a-z]+\\s*=", Pattern.CASE_INSENSITIVE).matcher(html).find(), path);
+            assertFalse(html.toLowerCase().contains("javascript:"), path);
+        }
+    }
+
+    @Test
+    void theClientFilesAreServedWithoutASession() {
+        ApiClient web = browser();
+        for (String path : List.of("/assets/js/map.js", "/assets/css/app.css", "/assets/leaflet/leaflet.js",
+                "/assets/leaflet/leaflet.css", "/assets/geo/zone-coordinates.tsv", "/assets/img/favicon.svg")) {
+            Response r = web.get(path, "Accept", "*/*");
+            assertEquals(200, r.status(), path);
+            assertTrue(r.header("Content-Security-Policy").isPresent(), path);
+        }
+        Response missing = web.get("/assets/js/nowhere.js", "Accept", "*/*");
+        assertEquals(404, missing.status(), missing::toString);
+    }
+
+    @Test
+    void pageWritesStillNeedTheCsrfToken() {
+        ApiClient web = signedIn("writer", AccountType.User);
+        web.forgetCsrf();
+        Response r = web.post("/api/v1/auth/logout", null);
+        assertEquals(403, r.status(), r::toString);
+        web.fetchCsrf();
+        assertEquals(204, web.post("/api/v1/auth/logout", null).status());
+        Response after = page(web, "/map");
+        assertEquals(302, after.status());
+    }
+}

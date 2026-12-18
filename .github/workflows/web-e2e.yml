@@ -1,0 +1,116 @@
+name: Web client
+
+# Browser tests of the web client (web-e2e/, README "Web client"): the server jar against a
+# throwaway PostgreSQL 16 with production-like roles, a local mock tile server instead of a
+# tile provider, and Chromium driven by Playwright (role flows, CSP, CSRF, keyboard use,
+# axe-core, layouts at 375/768/1440 px). Runs only when the server, the web client or the
+# files it takes from the desktop app (Leaflet, the time-zone table) change.
+on:
+  push:
+    paths:
+      - 'cwc-server/**'
+      - 'cwc-core/**'
+      - 'cwc-desktop/src/main/resources/web/leaflet/**'
+      - 'cwc-desktop/src/main/resources/geo/**'
+      - 'web-e2e/**'
+      - '**/pom.xml'
+      - 'mvnw'
+      - '.mvn/**'
+      - '.github/workflows/web-e2e.yml'
+  pull_request:
+    paths:
+      - 'cwc-server/**'
+      - 'cwc-core/**'
+      - 'cwc-desktop/src/main/resources/web/leaflet/**'
+      - 'cwc-desktop/src/main/resources/geo/**'
+      - 'web-e2e/**'
+      - '**/pom.xml'
+      - 'mvnw'
+      - '.mvn/**'
+      - '.github/workflows/web-e2e.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  browser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # Credentials of the throwaway CI database only (nothing secret is stored in it).
+          POSTGRES_USER: cwc_test
+          POSTGRES_PASSWORD: cwc_test
+          POSTGRES_DB: cwc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cwc_test -d cwc_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      CWC_E2E_DB_URL: jdbc:postgresql://localhost:5432/cwc_e2e
+      CWC_E2E_DB_USER: cwc_e2e_app
+      CWC_E2E_DB_PASSWORD: cwc_e2e_app
+      CWC_E2E_DB_MIGRATION_USER: cwc_e2e_owner
+      CWC_E2E_DB_MIGRATION_PASSWORD: cwc_e2e_owner
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web-e2e/package-lock.json
+
+      - name: Database roles
+        # As in production: a schema owner that migrates and a runtime role that only gets the
+        # grants of R__runtime_grants.sql.
+        run: |
+          docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U cwc_test -d cwc_test <<'SQL'
+          create role cwc_e2e_owner login password 'cwc_e2e_owner';
+          create role cwc_e2e_app login password 'cwc_e2e_app';
+          create database cwc_e2e owner cwc_e2e_owner;
+          revoke all on database cwc_e2e from public;
+          grant connect on database cwc_e2e to cwc_e2e_app;
+          SQL
+
+      - name: Build the server jar
+        run: ./mvnw -B -pl cwc-server -am package -DskipTests
+
+      - name: Install the test dependencies and Chromium
+        # The Playwright version (and so the browser build) comes from package-lock.json.
+        working-directory: web-e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Browser tests
+        working-directory: web-e2e
+        env:
+          CWC_E2E_SCREENSHOTS: ${{ github.workspace }}/web-e2e/test-results/screenshots
+        run: npx playwright test
+
+      - name: Upload the report, screenshots and server log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-e2e
+          path: |
+            web-e2e/playwright-report/
+            web-e2e/test-results/
+            web-e2e/logs/
+          if-no-files-found: ignore

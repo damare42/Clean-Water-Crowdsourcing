@@ -216,6 +216,10 @@ public final class DatabaseRoles implements FlywayConfigurationCustomizer, Flywa
     }
 
     private static String describe(MigrationInfo migration) {
+        if (migration.getVersion() == null) {
+            // A repeatable migration: the runtime grants (R__runtime_grants.sql) are the only one.
+            return "the runtime grants migration (" + migration.getDescription() + ")";
+        }
         return "version " + migration.getVersion() + " (" + migration.getDescription() + ")";
     }
 

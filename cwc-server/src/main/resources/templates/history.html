@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Purity history')}"></head>
+<body class="page-history">
+<header th:replace="~{layout :: header}"></header>
+<main id="main" class="content" tabindex="-1">
+    <h1>Purity history</h1>
+    <p class="lead">Monthly averages of the purity reports near a location in one year.</p>
+    <form id="history-form" class="form card" method="get" novalidate>
+        <div class="field-row">
+            <div class="field">
+                <label for="lat">Latitude</label>
+                <input id="lat" name="lat" type="text" inputmode="decimal" required aria-describedby="lat-help">
+                <p id="lat-help" class="help">-90 to 90</p>
+            </div>
+            <div class="field">
+                <label for="lon">Longitude</label>
+                <input id="lon" name="lon" type="text" inputmode="decimal" required aria-describedby="lon-help">
+                <p id="lon-help" class="help">-180 to 180</p>
+            </div>
+        </div>
+        <div class="field-row">
+            <div class="field">
+                <label for="radiusKm">Radius (km)</label>
+                <input id="radiusKm" name="radiusKm" type="text" inputmode="decimal" required value="25">
+            </div>
+            <div class="field">
+                <label for="year">Year</label>
+                <input id="year" name="year" type="text" inputmode="numeric" required>
+            </div>
+            <div class="field">
+                <label for="metric">Measure</label>
+                <select id="metric" name="metric">
+                    <option value="Virus">Virus PPM</option>
+                    <option value="Contaminant">Contaminant PPM</option>
+                </select>
+            </div>
+        </div>
+        <p id="form-error" class="form-error" role="alert" hidden></p>
+        <p class="actions">
+            <button type="submit" class="btn btn-primary">Show history</button>
+            <button type="button" class="btn" id="locate">Use my location</button>
+        </p>
+        <p id="location-status" class="status-line" role="status"></p>
+    </form>
+    <section id="result" class="card" aria-labelledby="result-heading" hidden>
+        <h2 id="result-heading" tabindex="-1">Result</h2>
+        <p id="result-summary"></p>
+        <figure id="chart" class="chart"></figure>
+        <table id="history-table" class="data-table">
+            <caption>Monthly averages</caption>
+            <thead>
+            <tr>
+                <th scope="col">Month</th>
+                <th scope="col" id="average-heading">Average</th>
+                <th scope="col">Reports</th>
+            </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </section>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script type="module" th:src="@{/assets/js/history.js}"></script>
+</body>
+</html>

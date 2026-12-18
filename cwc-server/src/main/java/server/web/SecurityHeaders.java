@@ -63,13 +63,14 @@ public final class SecurityHeaders {
     }
 
     /**
-     * @return the Content-Security-Policy: same-origin only, plus the configured map tile host
+     * @return the Content-Security-Policy: nothing by default; scripts, styles, images and
+     *         connections from this server only, plus the map tiles' origin for images and
+     *         connections (exactly that origin, never a wildcard); no inline scripts or styles
      */
     static String contentSecurityPolicy(CwcProperties properties) {
-        String tileHost = properties.getWeb().getTileHost();
-        String images = tileHost.isEmpty() ? "'self' data:" : "'self' data: https://" + tileHost;
-        return "default-src 'self'; script-src 'self'; style-src 'self'; img-src " + images
-                + "; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self';"
+        String tiles = TileProvider.of(properties.getWeb()).origin();
+        return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: " + tiles
+                + "; connect-src 'self' " + tiles + "; frame-ancestors 'none'; base-uri 'none'; form-action 'self';"
                 + " object-src 'none'";
     }
 }
