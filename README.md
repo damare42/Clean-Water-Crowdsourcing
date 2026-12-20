@@ -253,7 +253,7 @@ JavaFX Maven plugin sets up for you.
 
 ### Releasing
 
-The version is set once, as `revision` in the root `pom.xml` (`1.0.1-SNAPSHOT` between
+The version is set once, as `revision` in the root `pom.xml` (`1.1.1-SNAPSHOT` between
 releases); a release build passes the release number with `-Drevision=X.Y.Z`. Changes are
 recorded in [CHANGELOG.md](CHANGELOG.md). To release version X.Y.Z:
 
@@ -266,7 +266,7 @@ recorded in [CHANGELOG.md](CHANGELOG.md). To release version X.Y.Z:
    without releasing, for pull requests that change the packaging, and on demand from the
    Actions tab.)
 3. Raise `revision` in the root `pom.xml` to the next `-SNAPSHOT` (for example
-   `1.0.1-SNAPSHOT`) in one commit.
+   `1.1.1-SNAPSHOT`) in one commit.
 
 To build the installers for your own operating system locally (JDK 21 with `jlink` and
 `jpackage`; on Linux also `fakeroot`, on Windows Git Bash and the WiX Toolset 3), run
@@ -436,7 +436,7 @@ starts:
 ```sh
 ./mvnw -pl cwc-server -am package -DskipTests
 export CWC_DB_URL=jdbc:postgresql://localhost:5432/cwc CWC_DB_USER=cwc CWC_DB_PASSWORD='choose-a-password'
-java -jar cwc-server/target/cwc-server-1.0.1-SNAPSHOT.jar
+java -jar cwc-server/target/cwc-server-1.1.1-SNAPSHOT.jar
 curl http://localhost:8080/actuator/health/readiness      # {"status":"UP"}
 ```
 
@@ -488,9 +488,9 @@ refuses to start (naming the missing versions) if it is not, or if it is given
 ```sh
 export CWC_DB_URL=jdbc:postgresql://localhost:5432/cwc CWC_DB_USER=cwc_app
 CWC_DB_MIGRATION_USER=cwc_owner CWC_DB_MIGRATION_PASSWORD='choose-an-owner-password' \
-  java -jar cwc-server/target/cwc-server-1.0.1-SNAPSHOT.jar migrate
+  java -jar cwc-server/target/cwc-server-1.1.1-SNAPSHOT.jar migrate
 CWC_DB_PASSWORD='choose-an-app-password' CWC_DB_MIGRATIONS=external \
-  java -jar cwc-server/target/cwc-server-1.0.1-SNAPSHOT.jar
+  java -jar cwc-server/target/cwc-server-1.1.1-SNAPSHOT.jar
 ```
 
 Run `migrate` again after every server upgrade, before starting the new server (the Compose
@@ -531,7 +531,7 @@ Administrators cannot be registered through the API. Create the first one with t
 administrator exists, and refuses afterwards (exit code 1):
 
 ```sh
-java -jar cwc-server/target/cwc-server-1.0.1-SNAPSHOT.jar create-admin --id admin --email admin@example.org
+java -jar cwc-server/target/cwc-server-1.1.1-SNAPSHOT.jar create-admin --id admin --email admin@example.org
 ```
 
 The password is asked twice on a terminal (not shown while typing), or read from the first
@@ -551,7 +551,7 @@ database with an unfinished transaction is refused), and try it with `--dry-run`
 
 ```sh
 export CWC_DB_URL=jdbc:postgresql://localhost:5432/cwc CWC_DB_USER=cwc CWC_DB_PASSWORD='choose-a-password'
-java -jar cwc-server/target/cwc-server-1.0.1-SNAPSHOT.jar import-sqlite ~/cwc.db --dry-run --on-conflict=rename
+java -jar cwc-server/target/cwc-server-1.1.1-SNAPSHOT.jar import-sqlite ~/cwc.db --dry-run --on-conflict=rename
 ```
 
 The report (log prefixes left out: each real line starts with a timestamp, the level and the
