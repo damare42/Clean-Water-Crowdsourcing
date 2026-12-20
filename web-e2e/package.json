@@ -1,0 +1,17 @@
+{
+  "name": "cwc-web-e2e",
+  "private": true,
+  "description": "Browser tests of the Clean Water Crowdsourcing web client (P4.7) with Playwright and axe-core",
+  "license": "MIT",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.63.0",
+    "playwright-core": "1.63.0"
+  }
+}

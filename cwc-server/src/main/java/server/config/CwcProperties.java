@@ -85,8 +85,25 @@ public class CwcProperties {
          * development over plain http; browsers refuse {@code __Host-} cookies without it.
          */
         private boolean secureCookies = true;
-        /** Map tile host allowed in the Content-Security-Policy's img-src (P4.7), e.g. tiles.example.org. */
-        private String tileHost = "";
+        /**
+         * Map tiles of the web client (README, "Web client"): a Leaflet URL template with
+         * {z}, {x} and {y}, and optionally {r} and {key}. Empty: the development default,
+         * the OpenStreetMap volunteer tiles (not for a public site). The Content-Security-Policy
+         * allows exactly this URL's origin; see {@code server.web.TileProvider}.
+         */
+        private String tileUrl = "";
+        /**
+         * Attribution shown on the map: text with {@code <a href="https://...">} links, as the
+         * tile providers publish it. Required with {@link #tileUrl}.
+         */
+        private String tileAttribution = "";
+        /** The highest zoom level the tile provider serves. */
+        private int tileMaxZoom = 19;
+        /**
+         * A public browser key for the tile provider, put in place of {key} in the URL. Browsers
+         * see it: restrict it to the site's domain at the provider.
+         */
+        private String tileKey = "";
 
         public boolean isSecureCookies() {
             return secureCookies;
@@ -96,16 +113,36 @@ public class CwcProperties {
             this.secureCookies = secureCookies;
         }
 
-        public String getTileHost() {
-            return tileHost;
+        public String getTileUrl() {
+            return tileUrl;
         }
 
-        public void setTileHost(String tileHost) {
-            String host = tileHost == null ? "" : tileHost.strip();
-            if (!host.isEmpty() && !host.matches("[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?")) {
-                throw new IllegalArgumentException("cwc.web.tile-host must be a host name, e.g. tiles.example.org");
-            }
-            this.tileHost = host;
+        public void setTileUrl(String tileUrl) {
+            this.tileUrl = tileUrl == null ? "" : tileUrl.strip();
+        }
+
+        public String getTileAttribution() {
+            return tileAttribution;
+        }
+
+        public void setTileAttribution(String tileAttribution) {
+            this.tileAttribution = tileAttribution == null ? "" : tileAttribution.strip();
+        }
+
+        public int getTileMaxZoom() {
+            return tileMaxZoom;
+        }
+
+        public void setTileMaxZoom(int tileMaxZoom) {
+            this.tileMaxZoom = tileMaxZoom;
+        }
+
+        public String getTileKey() {
+            return tileKey;
+        }
+
+        public void setTileKey(String tileKey) {
+            this.tileKey = tileKey == null ? "" : tileKey.strip();
         }
 
         /**

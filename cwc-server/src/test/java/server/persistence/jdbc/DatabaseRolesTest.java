@@ -1,8 +1,14 @@
 package server.persistence.jdbc;
 
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationInfo;
+import org.flywaydb.core.api.MigrationState;
+import org.flywaydb.core.api.MigrationVersion;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Proxy;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -72,5 +78,30 @@ class DatabaseRolesTest {
                 () -> new DatabaseRoles(URL, "cwc_app", "", "", "later"));
         assertTrue(unknown.getMessage().contains("CWC_DB_MIGRATIONS"), unknown.getMessage());
         assertFalse(new DatabaseRoles(URL, "cwc_app", "cwc_owner", "x", " ").external(), "empty means on-start");
+    }
+
+    @Test
+    void aFailedRuntimeGrantsMigrationIsNamedAsSuch() {
+        List<String> problems = DatabaseRoles.problems(new MigrationInfo[]{
+                migration("1", "baseline", MigrationState.SUCCESS),
+                migration(null, "runtime grants", MigrationState.FAILED)});
+        assertEquals(List.of("the runtime grants migration (runtime grants) failed"), problems);
+
+        assertEquals(List.of("version 2 (reports) failed"), DatabaseRoles.problems(new MigrationInfo[]{
+                migration("2", "reports", MigrationState.FAILED)}));
+    }
+
+    /**
+     * A row of Flyway's migration info with only a version, a description and a state.
+     */
+    private static MigrationInfo migration(String version, String description, MigrationState state) {
+        return (MigrationInfo) Proxy.newProxyInstance(MigrationInfo.class.getClassLoader(),
+                new Class<?>[]{MigrationInfo.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "getVersion" -> version == null ? null : MigrationVersion.fromVersion(version);
+                    case "getDescription" -> description;
+                    case "getState" -> state;
+                    case "isChecksumMatching" -> true;
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
     }
 }

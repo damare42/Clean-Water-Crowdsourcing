@@ -90,7 +90,7 @@ class BodySizeLimitFilterTest {
         assertEquals(BodySizeLimitFilter.MAX_BYTES + 1, body.read, "only the limit plus one byte is read");
         assertNull(chain.getRequest(), "the rest of the chain never sees the request");
         assertEquals("nosniff", response.getHeader("X-Content-Type-Options"));
-        assertTrue(response.getHeader("Content-Security-Policy").contains("default-src 'self'"));
+        assertTrue(response.getHeader("Content-Security-Policy").contains("default-src 'none'"));
         assertEquals("application/problem+json", response.getContentType());
     }
 

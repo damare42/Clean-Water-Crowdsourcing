@@ -1,0 +1,221 @@
+/*
+ * The map of the web client: the desktop map's styles (cwc-desktop web/map.css), so markers,
+ * legend and popups look the same in both clients. Markers: water source reports are pins,
+ * purity reports round dots, coloured by condition (status classes from a fixed list in
+ * js/dom.js).
+ */
+.leaflet-container {
+    font: 13px/1.4 -apple-system, "Segoe UI", system-ui, "Helvetica Neue", "DejaVu Sans", Arial, sans-serif;
+    background: #dddddd;
+}
+
+/* Popups */
+.leaflet-popup-content-wrapper {
+    border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(31, 35, 40, 0.20);
+}
+
+.leaflet-popup-content {
+    margin: 14px 16px 12px 16px;
+    color: #1f2328;
+    min-width: 210px;
+}
+
+.cwc-popup h3 {
+    margin: 0 0 8px 0;
+    font-size: 14px;
+    font-weight: bold;
+    color: #1f2328;
+}
+
+.cwc-popup .fields {
+    margin-bottom: 10px;
+}
+
+/* The "Details" link is a button (app.css), white on teal also inside Leaflet's container. */
+.cwc-popup a.btn-primary,
+.cwc-popup a.btn-primary:hover {
+    color: #ffffff;
+    width: 100%;
+}
+
+/*
+ * Report markers: water source reports are pins, purity reports round dots, coloured by
+ * condition (status classes chosen from a fixed list in map.js). The icons are empty
+ * boxes; the pin is drawn by ::before (body) and ::after (hole).
+ */
+.cwc-source-icon::before {
+    content: "";
+    position: absolute;
+    left: 1px;
+    top: 1px;
+    width: 22px;
+    height: 22px;
+    box-sizing: border-box;
+    border: 2px solid #ffffff;
+    border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg);
+    box-shadow: -1px 1px 4px rgba(0, 0, 0, 0.45);
+    background: #6e7781;
+}
+
+.cwc-source-icon::after {
+    content: "";
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #ffffff;
+}
+
+.cwc-purity-icon {
+    background: #6e7781;
+    border: 3px solid #ffffff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgba(31, 35, 40, 0.35), 0 1px 4px rgba(0, 0, 0, 0.5);
+    box-sizing: border-box;
+}
+
+.cwc-source-icon.cwc-status-success::before,
+.cwc-purity-icon.cwc-status-success,
+.cwc-legend-swatch.cwc-status-success {
+    background: #1a7f37;
+}
+
+.cwc-source-icon.cwc-status-info::before,
+.cwc-purity-icon.cwc-status-info,
+.cwc-legend-swatch.cwc-status-info {
+    background: #0e7490;
+}
+
+.cwc-source-icon.cwc-status-warning::before,
+.cwc-purity-icon.cwc-status-warning,
+.cwc-legend-swatch.cwc-status-warning {
+    background: #bf8700;
+}
+
+.cwc-source-icon.cwc-status-danger::before,
+.cwc-purity-icon.cwc-status-danger,
+.cwc-legend-swatch.cwc-status-danger {
+    background: #cf222e;
+}
+
+/* Legend */
+.cwc-legend {
+    background: #ffffff;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid #d0d7de;
+    box-shadow: 0 2px 6px rgba(31, 35, 40, 0.15);
+    font-size: 12px;
+    line-height: 20px;
+    color: #1f2328;
+}
+
+.cwc-legend-row {
+    white-space: nowrap;
+}
+
+.cwc-legend-heading {
+    margin-top: 4px;
+    border-top: 1px solid #e5e9ee;
+    padding-top: 4px;
+    color: #59636e;
+    font-weight: 600;
+}
+
+.cwc-legend span {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin: 0 8px 0 2px;
+    vertical-align: middle;
+    box-sizing: border-box;
+}
+
+/* Shapes in a neutral colour; the colour rows below say what the colours mean. */
+.cwc-legend span.cwc-legend-source {
+    position: relative;
+    width: 12px;
+    height: 12px;
+    margin: 0 7px 2px 1px;
+    background: #59636e;
+    border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg);
+}
+
+.cwc-legend-source::after {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 4px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: #ffffff;
+}
+
+.cwc-legend span.cwc-legend-purity {
+    margin: 0 8px 0 2px;
+    background: #59636e;
+    border-radius: 50%;
+}
+
+/* Colour samples are squares, so they do not read as purity dots. */
+.cwc-legend-swatch {
+    border-radius: 3px;
+}
+
+/* Shown while no map tile could be loaded */
+.cwc-offline {
+    max-width: 260px;
+    white-space: normal;
+    background: #fff8c5;
+    color: #7d4e00;
+    border: 1px solid #d4a72c;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+.leaflet-bar a {
+    color: #1f2328;
+}
+
+/* Visible focus on Leaflet's own controls and on the map itself (it pans with the arrow keys). */
+.leaflet-container:focus-visible,
+.leaflet-bar a:focus-visible,
+.leaflet-control-attribution a:focus-visible,
+.leaflet-popup a:focus-visible {
+    outline: 3px solid #0891b2;
+    outline-offset: 2px;
+}
+
+.leaflet-container:focus-visible {
+    outline-offset: -3px;
+}
+
+.leaflet-control-attribution a {
+    color: #0e7490;
+}
+
+/* Approximate location of this computer (drawn as SVG, not interactive) */
+.cwc-user-accuracy {
+    pointer-events: none;
+}
+
+.cwc-user-dot {
+    pointer-events: none;
+}
+
+/* Phones: a smaller legend, so it covers less of the map. */
+@media (max-width: 599px) {
+    .cwc-legend {
+        padding: 4px 8px;
+        font-size: 11px;
+        line-height: 16px;
+    }
+}

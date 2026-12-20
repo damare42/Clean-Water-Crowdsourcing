@@ -99,6 +99,12 @@ services:
       CWC_TRUSTED_PROXIES: ${CWC_PROXY_ADDRESS:-172.30.80.10}
       CWC_SECURE_COOKIES: "true"
       CWC_SECURITY_LOG_RETENTION_DAYS: ${CWC_SECURITY_LOG_RETENTION_DAYS:-365}
+      # The web client's map tiles (README, "Map tiles"); empty: OpenStreetMap's tiles, for
+      # trying it out only (the server warns).
+      CWC_TILE_URL: ${CWC_TILE_URL:-}
+      CWC_TILE_ATTRIBUTION: ${CWC_TILE_ATTRIBUTION:-}
+      CWC_TILE_MAX_ZOOM: ${CWC_TILE_MAX_ZOOM:-19}
+      CWC_TILE_KEY: ${CWC_TILE_KEY:-}
       TZ: ${TZ:-UTC}
     secrets:
       # Read as a property (spring.config.import configtree): the file name is the variable name.

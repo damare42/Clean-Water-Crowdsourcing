@@ -1,0 +1,664 @@
+/*
+ * Clean Water Crowdsourcing web client. The colours are the desktop app's (cwc-desktop
+ * css/app.css, on AtlantaFX PrimerLight): the "water teal" brand, the navy of its sidebar for
+ * the header, Primer's neutrals and status colours. Spacing on a 4px grid; radius 8 for cards,
+ * 6 for inputs and buttons, 999 for badges.
+ *
+ * No inline styles anywhere: the Content-Security-Policy allows style sheets from this server
+ * only.
+ */
+
+:root {
+    --brand-50: #ecfeff;
+    --brand-100: #cffafe;
+    --brand-300: #67e8f9;
+    --brand-500: #06b6d4;
+    --brand-600: #0891b2;
+    --brand-700: #0e7490;
+    --brand-800: #155e75;
+    --brand-900: #164e63;
+
+    --app-bg: #f6f8fa;
+    --surface: #ffffff;
+    --border: #d0d7de;
+    --border-muted: #e5e9ee;
+    --text: #1f2328;
+    --text-muted: #59636e;
+
+    --header-bg: #0f2a3d;
+    --header-fg: #e6edf3;
+    --header-fg-muted: #9fb3c8;
+
+    --success-fg: #1a7f37;
+    --success-bg: #dafbe1;
+    --info-fg: #0e7490;
+    --info-bg: #ecfeff;
+    --warning-fg: #7d4e00;
+    --warning-bg: #fff8c5;
+    --danger-fg: #b3261e;
+    --danger-bg: #ffebe9;
+
+    --focus: #0891b2;
+    --radius-card: 8px;
+    --radius: 6px;
+    --shadow: 0 1px 3px rgba(31, 35, 40, 0.12);
+
+    font-family: -apple-system, "Segoe UI", system-ui, "Helvetica Neue", "DejaVu Sans", Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    color: var(--text);
+    background: var(--app-bg);
+}
+
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+main {
+    flex: 1 0 auto;
+}
+
+main:focus {
+    outline: none;
+}
+
+h1, h2, h3 {
+    line-height: 1.25;
+    margin: 0 0 12px;
+}
+
+h1 {
+    font-size: 1.75rem;
+}
+
+h2 {
+    font-size: 1.25rem;
+}
+
+h3 {
+    font-size: 1rem;
+}
+
+p {
+    margin: 0 0 12px;
+}
+
+a {
+    color: var(--brand-700);
+}
+
+a:hover {
+    color: var(--brand-800);
+}
+
+:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+}
+
+.visually-hidden {
+    position: absolute !important;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.skip-link {
+    position: absolute;
+    left: 8px;
+    top: -48px;
+    z-index: 2000;
+    padding: 8px 16px;
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--brand-800);
+    font-weight: 600;
+}
+
+.skip-link:focus {
+    top: 8px;
+}
+
+/* ------------------------------------------------------------------ header */
+.site-header {
+    background: var(--header-bg);
+    color: var(--header-fg);
+}
+
+.site-header :focus-visible {
+    outline-color: var(--brand-300);
+}
+
+.site-header-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 24px;
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 10px 16px;
+}
+
+.brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--header-fg);
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.brand:hover {
+    color: #ffffff;
+}
+
+.main-nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.main-nav a {
+    display: block;
+    padding: 6px 12px;
+    border-radius: var(--radius);
+    color: var(--header-fg-muted);
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.main-nav a:hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.main-nav a[aria-current="page"] {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.account {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-left: auto;
+}
+
+.account-name {
+    color: var(--header-fg);
+}
+
+.account-type {
+    margin-left: 4px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--header-fg);
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+/* ------------------------------------------------------------------ footer */
+.site-footer {
+    padding: 16px;
+    border-top: 1px solid var(--border-muted);
+    color: var(--text-muted);
+    font-size: 0.875rem;
+    text-align: center;
+}
+
+.site-footer p {
+    margin: 0;
+}
+
+/* ----------------------------------------------------------------- content */
+.content {
+    width: 100%;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 24px 16px 32px;
+}
+
+.lead {
+    color: var(--text-muted);
+}
+
+.muted {
+    color: var(--text-muted);
+}
+
+.breadcrumb {
+    font-size: 0.875rem;
+}
+
+.card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow);
+    padding: 20px;
+}
+
+.status-line {
+    color: var(--text-muted);
+    min-height: 1.5em;
+}
+
+.status-line:empty {
+    min-height: 0;
+    margin: 0;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 16px 0 0;
+}
+
+/* ----------------------------------------------------------------- buttons */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    padding: 8px 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.btn:hover {
+    background: var(--app-bg);
+    color: var(--text);
+}
+
+.btn:disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+
+.btn-primary {
+    border-color: var(--brand-700);
+    background: var(--brand-700);
+    color: #ffffff;
+}
+
+.btn-primary:hover {
+    border-color: var(--brand-800);
+    background: var(--brand-800);
+    color: #ffffff;
+}
+
+.btn-quiet {
+    border-color: rgba(255, 255, 255, 0.3);
+    background: transparent;
+    color: var(--header-fg);
+}
+
+.btn-quiet:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+}
+
+.btn-small {
+    min-height: 32px;
+    padding: 4px 12px;
+    font-size: 0.875rem;
+}
+
+/* ------------------------------------------------------------------- forms */
+.form .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 16px;
+    flex: 1 1 160px;
+    min-width: 0;
+}
+
+.field-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 16px;
+}
+
+label {
+    font-weight: 600;
+}
+
+input, select {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 1px solid #8c959f;
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+}
+
+input:focus-visible, select:focus-visible {
+    border-color: var(--focus);
+}
+
+.help {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+}
+
+.form-error {
+    padding: 8px 12px;
+    border: 1px solid #ff8182;
+    border-radius: var(--radius);
+    background: var(--danger-bg);
+    color: var(--danger-fg);
+}
+
+.notice {
+    margin-bottom: 16px;
+    padding: 8px 12px;
+    border: 1px solid var(--brand-300);
+    border-radius: var(--radius);
+    background: var(--brand-50);
+    color: var(--brand-900);
+}
+
+.notice-alert {
+    border-color: #ff8182;
+    background: var(--danger-bg);
+    color: var(--danger-fg);
+}
+
+/* -------------------------------------------------------- sign-in, register */
+.auth {
+    display: flex;
+    justify-content: center;
+    padding: 32px 16px;
+}
+
+.auth-card {
+    width: 100%;
+    max-width: 480px;
+}
+
+.auth-card .btn-primary {
+    width: 100%;
+}
+
+.auth-switch {
+    margin: 16px 0 0;
+    text-align: center;
+}
+
+/* ------------------------------------------------------------------ badges */
+.badge {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    background: var(--border-muted);
+    color: var(--text);
+}
+
+.badge-success {
+    background: var(--success-bg);
+    color: var(--success-fg);
+}
+
+.badge-info {
+    background: var(--info-bg);
+    color: var(--info-fg);
+}
+
+.badge-warning {
+    background: var(--warning-bg);
+    color: var(--warning-fg);
+}
+
+.badge-danger {
+    background: var(--danger-bg);
+    color: var(--danger-fg);
+}
+
+/* ----------------------------------------------------------- report lists */
+.report-list, .report-cards {
+    margin: 0 0 16px;
+    padding: 0;
+    list-style: none;
+}
+
+.report-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 12px;
+}
+
+.report-summary {
+    height: 100%;
+    padding: 12px 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+}
+
+.report-summary h2, .report-summary h3 {
+    font-size: 1rem;
+    margin-bottom: 4px;
+}
+
+.report-meta {
+    margin: 0 0 4px;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+
+.report-card-item + .report-card-item {
+    margin-top: 8px;
+}
+
+.report-card-item .btn {
+    margin-top: 4px;
+}
+
+/* --------------------------------------------------------- report details */
+.fields {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 8px 24px;
+    margin: 0;
+}
+
+.fields dt {
+    color: var(--text-muted);
+}
+
+.fields dd {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.fields-compact {
+    gap: 2px 12px;
+    margin-bottom: 10px;
+    font-size: 0.8125rem;
+}
+
+/* ----------------------------------------------------------------- history */
+.page-history .form {
+    margin-bottom: 24px;
+}
+
+.chart {
+    margin: 0 0 16px;
+}
+
+.chart-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.chart figcaption {
+    color: var(--text-muted);
+    font-size: 0.875rem;
+}
+
+.chart-grid {
+    stroke: var(--border-muted);
+    stroke-width: 1;
+}
+
+.chart-axis {
+    stroke: var(--text-muted);
+    stroke-width: 1;
+}
+
+.chart-bar {
+    fill: var(--brand-700);
+}
+
+.chart-label {
+    fill: var(--text-muted);
+    font-size: 12px;
+}
+
+.chart-label-x {
+    text-anchor: middle;
+}
+
+.chart-label-y {
+    text-anchor: end;
+}
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.data-table caption {
+    text-align: left;
+    font-weight: 600;
+    padding-bottom: 8px;
+}
+
+.data-table th, .data-table td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-muted);
+    text-align: left;
+}
+
+.data-table thead th {
+    color: var(--text-muted);
+}
+
+/* -------------------------------------------------------------- map page */
+.map-layout {
+    display: flex;
+    flex-direction: column-reverse;
+}
+
+.map-panel {
+    /* Positioned, so the visually hidden texts stay inside it when it scrolls. */
+    position: relative;
+    padding: 16px;
+    background: var(--surface);
+}
+
+.panel-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.panel-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 0;
+}
+
+.map-wrap {
+    position: relative;
+    height: 60vh;
+    min-height: 320px;
+}
+
+#map {
+    position: absolute;
+    inset: 0;
+}
+
+@media (min-width: 768px) {
+    .page-map {
+        height: 100vh;
+    }
+
+    .page-map .map-layout {
+        flex: 1 1 auto;
+        flex-direction: row;
+        min-height: 0;
+    }
+
+    .page-map .site-footer {
+        display: none;
+    }
+
+    .map-panel {
+        flex: 0 0 340px;
+        overflow-y: auto;
+        border-right: 1px solid var(--border);
+    }
+
+    .map-wrap {
+        flex: 1 1 auto;
+        height: auto;
+    }
+}
+
+@media (min-width: 1200px) {
+    .map-panel {
+        flex-basis: 400px;
+    }
+}
+
+/* Phones: a tighter header, so the map starts higher. */
+@media (max-width: 599px) {
+    .site-header-inner {
+        gap: 4px 16px;
+        padding: 8px 12px;
+    }
+
+    .main-nav a {
+        padding: 4px 8px;
+    }
+}

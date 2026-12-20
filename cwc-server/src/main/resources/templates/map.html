@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Map')}"></head>
+<body class="page-map">
+<header th:replace="~{layout :: header}"></header>
+<main id="main" class="map-layout" tabindex="-1">
+    <h1 class="visually-hidden">Map of water reports</h1>
+    <section class="map-panel" aria-labelledby="panel-heading">
+        <div class="panel-actions">
+            <button type="button" class="btn" id="locate">Use my location</button>
+            <button type="button" class="btn" id="fit-all">Show all reports</button>
+        </div>
+        <p id="location-status" class="status-line" role="status"></p>
+        <h2 id="panel-heading">Reports in view</h2>
+        <p id="panel-status" class="status-line" role="status">Loading reports&hellip;</p>
+        <ol id="report-cards" class="report-cards"></ol>
+        <p class="panel-links">
+            <a th:href="@{/reports/source}">All water source reports</a>
+            <a th:if="${withPurity}" th:href="@{/reports/purity}">All purity reports</a>
+        </p>
+    </section>
+    <div class="map-wrap">
+        <!-- Map settings for static/js/map.js; the attribution is text and links (JSON), never HTML. -->
+        <div id="map" role="region" aria-label="Map of water reports. Use the arrow keys to pan and plus and minus to zoom."
+             th:attr="data-tile-url=${tileUrl},data-tile-max-zoom=${tileMaxZoom},data-tile-attribution=${tileAttribution},data-with-purity=${withPurity}"></div>
+    </div>
+</main>
+<script th:src="@{/assets/leaflet/leaflet.js}"></script>
+<script type="module" th:src="@{/assets/js/map.js}"></script>
+</body>
+</html>
