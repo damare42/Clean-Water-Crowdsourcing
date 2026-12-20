@@ -80,6 +80,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Compose stack's settings.
 - Browser tests (`web-e2e/`, Playwright and axe-core) and a CI workflow that runs them against
   PostgreSQL 16 with a mock tile server.
+- Web client, second part (P4.7b): filing water source and purity reports (the place from the
+  fields, a click on a small map or the browser's position; the API's rules and messages at
+  each field; the new report's page confirms it), a profile page (name, email, phone, address,
+  and the password change, which signs out the account's other sessions), and for
+  administrators the accounts (ban, unban, sign out everywhere, delete, each destructive one
+  confirmed first) and the security log. Usernames are isolated from the text around them, and
+  the administrators' pages spell out invisible characters as the desktop app does.
+- The web client's scripts, styles and images are served under a versioned address
+  (`/assets/<version>/…`) and may be cached for a year; pages and the API are still never
+  stored.
 
 ### Changed
 - The security log keeps events for at least 30 days: `CWC_SECURITY_LOG_RETENTION_DAYS`
@@ -99,6 +109,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   images and data (`img-src`, `connect-src`), never a wildcard.
 
 ### Fixed
+- A web page for a report number that does not exist answers 404 (it answered 200 and the page
+  said there was no such report).
+- The purity history chart's labels are legible on a phone, with rounder tick values.
 - A browser's CSRF token was cleared by every signed-in request (Spring Security's session
   strategy), so a write right after another request was refused; the token now stays valid
   until sign-in or sign-out replaces it.

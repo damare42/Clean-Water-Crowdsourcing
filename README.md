@@ -338,17 +338,31 @@ follows your account type, as in the desktop app:
   markers. **Use my location** asks the browser for your position (only after you click it);
   without it the map shows all reports, or, while there are none, the area of your time zone. The server never
   looks up where you are from your address.
-- **Water sources**, **Purity reports** (workers, managers): the reports, newest first, with
+- **Water sources**, **Purity reports** (workers, managers): the reports, oldest first, with
   **Load more**, and each report's page.
+- **File a water source report** (users, workers, managers) and **File a water purity report**
+  (workers, managers), from the lists, the map or a report's page ("File a purity report
+  here"): the place from the latitude and longitude fields (the keyboard way), a click on the
+  small map, or **Use my location**; then the type and condition, or the condition and the
+  virus and contaminant PPM. The page checks the fields with the same rules and messages as the
+  API and the desktop app and shows each message at its field; after filing, the new report's
+  page says it was filed. Reports cannot be edited (the API has no way to).
 - **Purity history** (managers): the monthly averages of virus or contaminant PPM within a
   radius of a place, as a chart and a table.
+- **Your profile** (everyone; the username in the header): your name, email, phone and
+  address, and **Change your password**, which signs you out everywhere else (the desktop
+  app, other browsers). A wrong current password counts towards the lockout, like a failed
+  sign-in.
+- **Accounts** and **Security log** (administrators): every account with **Ban** / **Unban**,
+  **Sign out everywhere** and **Delete** (ban, sign out and delete ask first; your own account
+  cannot be changed), and the security log, newest first, with **Load older**. Usernames,
+  names and details show invisible characters spelled out (e.g. `<U+202E>`), as in the
+  desktop app. Account types cannot be changed and locked accounts cannot be unlocked here:
+  the API has no way to (a lockout ends by itself after 15 minutes).
 - **Sign out**, and the same messages as the API and the desktop app: wrong id or password,
   locked, banned, too many attempts. When the server ends your session (30 minutes unused,
   12 hours at most, banned, deleted, password changed, signed out everywhere), the next page
   or action takes you to the sign-in page with the reason.
-
-Submitting and editing reports, the profile and the administration pages follow in P4.7b;
-until then use the desktop app for them.
 
 **Browsers:** current Chrome, Edge, Firefox and Safari (the pages use JavaScript modules;
 without JavaScript they only say that it is needed). The browser tests run in Chromium.
@@ -360,6 +374,14 @@ alternative to the map); the browser tests check them with axe-core.
 `default-src 'none'`), images and data only from the server and the one configured tile
 host, and send the CSRF token in the `X-CSRF-TOKEN` header with every change, sign-in and
 sign-out included. Report data reaches the page as text only.
+
+**Caching:** the pages' scripts, styles and images are served under a versioned address,
+`/assets/<version>/…`, where the version is a hash of all of them, computed when the server
+starts. Browsers and proxies may keep them for a year (`Cache-Control: max-age=31536000,
+public, immutable`); a new server version with any changed file has a new address, so nobody
+gets an old script with a new page. Another version's address answers 404 (one version is
+served at a time: a page loaded before an upgrade needs a reload). Pages and API answers are
+never stored (`no-store`).
 
 #### Map tiles
 
@@ -926,11 +948,14 @@ export CWC_TEST_DB_RUNTIME_USER=cwc_test_app CWC_TEST_DB_RUNTIME_PASSWORD=test
 
 **Browser tests** (`web-e2e/`, Playwright and axe-core, Node.js 20 or newer) drive the
 [web client](#web-client) in Chromium against the server jar, a scratch PostgreSQL database
-and a local mock tile server: each account type's pages, the role matrix, banned accounts and
-expired sessions, CSRF, no Content-Security-Policy violations or console errors, a
-keyboard-only flow, axe-core (no serious or critical findings), and screenshots at 375, 768
-and 1440 px without sideways scrolling. The database must be empty; the tests register their
-own accounts:
+and a local mock tile server: each account type's pages, the role matrix, filing reports
+(also with the keyboard alone, with the validation messages at their fields), the profile and
+password change, the administrators' actions and security log, banned accounts and expired
+sessions, CSRF on every write, the caching headers, no Content-Security-Policy violations or
+console errors, axe-core (no serious or critical findings), and screenshots at 375, 768 and
+1440 px without sideways scrolling. The tests that change data run after the others
+(Playwright projects `reading`, then `writing`). The database must be empty; the tests register
+their own accounts:
 
 ```sh
 sudo -u postgres psql -c "create role cwc_e2e_owner login password 'test'" \
@@ -945,7 +970,9 @@ export CWC_E2E_DB_MIGRATION_USER=cwc_e2e_owner CWC_E2E_DB_MIGRATION_PASSWORD=tes
 npx playwright test                 # report: npx playwright show-report
 ```
 
-Screenshots go to `web-e2e/test-results/screenshots` (or `CWC_E2E_SCREENSHOTS`). CI runs the
+To use a Chromium that is already installed instead of Playwright's own, set
+`CWC_E2E_CHROMIUM` to its executable. Screenshots go to `web-e2e/test-results/screenshots` (or
+`CWC_E2E_SCREENSHOTS`). CI runs the
 browser tests in the "Web client" workflow when the server or the web client changes.
 
 ## Data storage
