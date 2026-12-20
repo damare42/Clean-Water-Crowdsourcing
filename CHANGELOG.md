@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The desktop app can now share reports through a Clean Water Crowdsourcing server. On the
 sign-in page, **Reports are kept** offers **Connect to a server…** next to **This computer
 only**. Until you choose a server, the app works as before, with the same database file
-(`~/.cwc/cwc.db`), which this version reads and writes as 1.0.0 did. Reports kept on this
+(`~/.cwc/cwc.db`), which this version reads and writes as 1.0.0 did (it also remembers there
+whether you last used a server; 1.0.0 ignores that). Reports kept on this
 computer can be moved to a server with the server's `import-sqlite` command. New usernames may
 no longer contain invisible characters; existing accounts are not affected.
 
@@ -23,8 +24,8 @@ below contain the desktop app only.
 
 ### Added
 - Desktop: server mode. Sign-in, registration, profile, reports, map and purity history work
-  on the server's shared data; the server's address can also be set with the system
-  property `cwc.server.url`. The profile page gets a Password section (a change signs out your
+  on the server's shared data; when the app is started from source, the server's address can
+  also be given with `-Dcwc.server.url=…`. The profile page gets a Password section (a change signs out your
   other sessions). Administrators get the server's Accounts and Security log pages, with
   "Load more" / "Load older", each event's client address and "Sign out everywhere". If the
   server ends the session (it expired, the account was banned, the password was changed
@@ -67,8 +68,8 @@ below contain the desktop app only.
   migration role owns the schema (`CWC_DB_MIGRATION_USER`, `CWC_DB_MIGRATIONS=external`).
   Settings can also come from files (`CWC_SECRETS_DIR`, for Docker secrets).
 - Development: browser tests (`web-e2e/`, Playwright and axe-core); CI runs them, the server's
-  tests against PostgreSQL 16, a build of the container image with a start of the Compose
-  stack, and a gitleaks secret scan.
+  tests against PostgreSQL 16, a build of the container image that starts the Compose
+  stack's database, migration and server, and a gitleaks secret scan.
 
 ### Changed
 - New usernames may not contain invisible characters: format and control characters (such as
