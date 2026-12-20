@@ -13,6 +13,8 @@ import server.support.ApiClient.Response;
 import server.support.HermeticServerTest;
 import server.support.InMemoryServerAccountRepository;
 import server.support.InMemoryServerEventLog;
+import server.support.InMemoryServerPurityReportRepository;
+import server.support.InMemoryServerReportRepository;
 import server.support.InMemorySessionRepository;
 import server.support.InMemoryStorageConfiguration;
 import server.support.SettableClock;
@@ -60,14 +62,30 @@ class WebPagesTest {
     InMemoryStorageConfiguration.ResettableSecurityLogRepository memoryLog;
     @Autowired
     InMemoryServerEventLog memoryEvents;
+    @Autowired
+    InMemoryServerReportRepository memorySourceReports;
+    @Autowired
+    InMemoryServerPurityReportRepository memoryPurityReports;
 
+    /** Empty storage, then report #1 of each kind (filed by a desktop Manager), for PAGES. */
     @BeforeEach
     void startClean() {
         memorySessions.clear();
         memoryAccounts.clear();
         memoryLog.clear();
         memoryEvents.clear();
+        memorySourceReports.clear();
+        memoryPurityReports.clear();
         clock.set(SettableClock.START);
+        ApiClient seeder = ApiClient.desktop(port, TestAddresses.next());
+        Response r = seeder.post("/api/v1/auth/register", json("username", "seeder", "accountType", "Manager",
+                "firstName", "Sam", "lastName", "Seeder", "email", "seeder@example.org", "password", PASSWORD));
+        assertEquals(201, r.status(), r::toString);
+        seeder.useToken(r.json().path("token").asString());
+        assertEquals(201, seeder.post("/api/v1/source-reports", json("latitude", 33.75, "longitude", -84.39,
+                "waterType", "Well", "waterCondition", "Potable")).status());
+        assertEquals(201, seeder.post("/api/v1/purity-reports", json("latitude", 33.75, "longitude", -84.39,
+                "overallCondition", "Safe", "virusPpm", 1.5, "contaminantPpm", 2.5)).status());
     }
 
     private ApiClient browser() {
@@ -178,6 +196,8 @@ class WebPagesTest {
             String map = page(web, "/map").body();
             assertEquals(entry.getValue().contains("/reports/purity"), map.contains("href=\"/reports/purity\""), type::name);
             assertEquals(entry.getValue().contains("/history"), map.contains("href=\"/history\""), type::name);
+            // The username in the header is isolated from the text around it.
+            assertTrue(map.contains("<bdi>" + type.name().toLowerCase() + "</bdi>"), type::name);
             // Signed in, the sign-in pages lead to the map.
             assertEquals("/map", page(web, "/signin").header("Location").orElseThrow().replaceAll("^https?://[^/]+", ""));
         }
@@ -193,6 +213,16 @@ class WebPagesTest {
             assertTrue(r.header("Content-Type").orElseThrow().startsWith(HTML), path);
             assertTrue(r.body().contains("There is no such page."), path);
         }
+        // Well-formed numbers that name no report: a real 404 too.
+        for (String path : List.of("/reports/source/2", "/reports/purity/99")) {
+            Response r = page(web, path);
+            assertEquals(404, r.status(), path);
+            assertTrue(r.body().contains("There is no such report."), path);
+        }
+        // The permission comes first: a User learns nothing about purity report numbers.
+        ApiClient user = signedIn("walker2", AccountType.User);
+        assertEquals(403, page(user, "/reports/purity/99").status());
+        assertEquals(403, page(user, "/reports/purity/1").status());
         Response api = web.get("/api/v1/nowhere");
         assertEquals(404, api.status());
         assertTrue(api.header("Content-Type").orElseThrow().startsWith("application/problem+json"), api::toString);

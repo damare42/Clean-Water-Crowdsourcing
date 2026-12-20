@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import server.auth.CurrentSession;
 import server.reports.DenialThrottle;
+import server.reports.ReportsService;
 import server.web.TileProvider;
 import server.web.WebPages;
 import tools.jackson.databind.json.JsonMapper;
@@ -31,12 +32,15 @@ public class PageController {
     private static final String REPORT_NUMBER = "[1-9][0-9]{0,8}";
 
     private final DenialThrottle access;
+    private final ReportsService reports;
     private final TileProvider tiles;
     private final WebAssets assets;
     private final String tileAttribution;
 
-    public PageController(DenialThrottle access, TileProvider tiles, JsonMapper json, WebAssets assets) {
+    public PageController(DenialThrottle access, ReportsService reports, TileProvider tiles, JsonMapper json,
+                          WebAssets assets) {
         this.access = access;
+        this.reports = reports;
         this.assets = assets;
         this.tiles = tiles;
         this.tileAttribution = json.writeValueAsString(tiles.attribution());
@@ -126,9 +130,16 @@ public class PageController {
         return session;
     }
 
-    private static String report(String kind, String number, CurrentSession session, Model model) {
+    /** A report's page; 404 for a number that is malformed or names no report. */
+    private String report(String kind, String number, CurrentSession session, Model model) {
         if (!number.matches(REPORT_NUMBER)) {
             throw new PageExceptionResolver.PageNotFoundException();
+        }
+        int n = Integer.parseInt(number);
+        boolean exists = "purity".equals(kind) ? reports.getPurity(session, n).isPresent()
+                : reports.getSource(session, n).isPresent();
+        if (!exists) {
+            throw new PageExceptionResolver.PageNotFoundException(PageExceptionResolver.MSG_NO_REPORT);
         }
         model.addAttribute("kind", kind);
         model.addAttribute("number", Integer.parseInt(number));

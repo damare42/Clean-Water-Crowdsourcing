@@ -34,7 +34,7 @@
         </nav>
         <div th:if="${account != null}" class="account">
             <span class="account-name">
-                <span class="visually-hidden">Signed in as </span><span th:text="${account.id}">alice</span>
+                <span class="visually-hidden">Signed in as </span><bdi th:text="${account.id}">alice</bdi>
                 <span class="account-type" th:text="${account.type}">User</span>
             </span>
             <button type="button" class="btn btn-quiet" id="sign-out">Sign out</button>

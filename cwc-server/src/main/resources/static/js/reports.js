@@ -5,7 +5,7 @@
  */
 import './layout.js';
 import {api} from './api.js';
-import {badge, dateTime, el, position, reportHref, reportTitle, say} from './dom.js';
+import {badge, dateTime, el, position, reportHref, reportTitle, say, username} from './dom.js';
 
 const PAGE_SIZE = 25;
 
@@ -29,9 +29,10 @@ function item(report) {
             el('p', {className: 'report-meta'},
                 badge(kind === 'purity' ? report.overallCondition : report.waterCondition),
                 document.createTextNode(' ' + details)),
-            el('p', {className: 'report-meta muted',
-                text: dateTime(report.reportedAt) + ' · ' + String(report.reporter) + ' · '
-                    + position(report.latitude, report.longitude)})));
+            el('p', {className: 'report-meta muted'},
+                document.createTextNode(dateTime(report.reportedAt) + ' · '),
+                username(report.reporter),
+                document.createTextNode(' · ' + position(report.latitude, report.longitude)))));
 }
 
 async function load(first) {

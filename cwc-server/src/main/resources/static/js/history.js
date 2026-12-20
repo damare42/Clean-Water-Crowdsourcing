@@ -49,34 +49,52 @@ function svg(tag, attrs = {}, text) {
     return node;
 }
 
-/** @returns {number} a round upper bound for the axis */
-function niceMax(value) {
-    if (!(value > 0)) {
-        return 1;
-    }
-    const power = 10 ** Math.floor(Math.log10(value));
-    for (const step of [1, 2, 2.5, 5, 10]) {
-        if (step * power >= value) {
-            return step * power;
-        }
-    }
-    return 10 * power;
+/**
+ * The y axis: steps of 1, 2, 2.5 or 5 times a power of ten, about four of them, from 0 to
+ * the first step at or above the highest average (e.g. 0, 20, 40, 60 for 47.3).
+ *
+ * @returns {{max: number, step: number, decimals: number}}
+ */
+export function axis(highest) {
+    const top = highest > 0 && Number.isFinite(highest) ? highest : 1;
+    const raw = top / 4;
+    const power = 10 ** Math.floor(Math.log10(raw));
+    const step = Number(([1, 2, 2.5, 5, 10].map((f) => f * power).find((s) => s >= raw * (1 - 1e-9))).toPrecision(6));
+    const max = Number((Math.max(step, Math.ceil(top / step - 1e-9) * step)).toPrecision(12));
+    const decimals = (String(step).split('.')[1] || '').length;
+    return {max, step, decimals};
 }
 
-function format(value) {
-    return Number(value).toLocaleString(undefined, {maximumFractionDigits: 2});
+function format(value, decimals = 2) {
+    return Number(value).toLocaleString(undefined, {maximumFractionDigits: decimals});
 }
 
+// Below this width the months are shown by their first letter (the table has the names).
+const NARROW = 480;
+let drawn = null;
+
+/**
+ * Draws the chart at the figure's own width, in CSS pixels (the viewBox matches it), so
+ * labels keep their 12px size on a phone as on a desktop.
+ */
 function drawChart(history, label) {
-    const width = 640;
-    const height = 300;
-    const left = 64;
-    const right = 12;
-    const top = 16;
-    const bottom = 36;
+    drawn = {history, label};
+    const width = Math.max(260, Math.round(chart.clientWidth || 640));
+    const narrow = width < NARROW;
+    const {max, step, decimals} = axis(Math.max(...history.months.map((m) => m.average), 0));
+    const tickLabels = [];
+    for (let i = 0; i * step <= max + step / 2; i++) {
+        const value = Number((i * step).toFixed(decimals));
+        tickLabels.push({value, text: format(value, decimals)});
+    }
+    const longest = Math.max(...tickLabels.map((t) => t.text.length));
+    const left = Math.min(96, 16 + longest * 7.5);
+    const right = 8;
+    const top = 12;
+    const bottom = 32;
+    const height = narrow ? 240 : 300;
     const plotW = width - left - right;
     const plotH = height - top - bottom;
-    const max = niceMax(Math.max(...history.months.map((m) => m.average), 0));
     const y = (value) => top + plotH - (value / max) * plotH;
     const band = plotW / 12;
 
@@ -88,14 +106,13 @@ function drawChart(history, label) {
     root.appendChild(svg('desc', {id: descId}, history.months.length === 0 ? 'No reports.'
         : history.months.map((m) => MONTHS[m.month - 1] + ' ' + format(m.average)).join(', ')
         + '. The table below has the same numbers.'));
-    for (let i = 0; i <= 4; i++) {
-        const value = (max / 4) * i;
+    tickLabels.forEach(({value, text}) => {
         root.appendChild(svg('line', {x1: left, x2: width - right, y1: y(value), y2: y(value), class: 'chart-grid'}));
-        root.appendChild(svg('text', {x: left - 8, y: y(value) + 4, class: 'chart-label chart-label-y'}, format(value)));
-    }
+        root.appendChild(svg('text', {x: left - 6, y: y(value) + 4, class: 'chart-label chart-label-y'}, text));
+    });
     MONTHS.forEach((name, index) => {
-        root.appendChild(svg('text', {x: left + band * index + band / 2, y: height - 12, class: 'chart-label chart-label-x'},
-            name.slice(0, 3)));
+        root.appendChild(svg('text', {x: left + band * index + band / 2, y: height - 10, class: 'chart-label chart-label-x'},
+            narrow ? name.slice(0, 1) : name.slice(0, 3)));
     });
     history.months.forEach((m) => {
         const barY = y(m.average);
@@ -140,9 +157,9 @@ async function show(moveFocus) {
             ? 'No purity reports within ' + format(history.radiusKm) + ' km in ' + history.year + '.'
             : history.count + (history.count === 1 ? ' purity report' : ' purity reports') + ' within '
             + format(history.radiusKm) + ' km in ' + history.year + ' (months in the time zone ' + history.zone + ').';
+        result.hidden = false;
         drawChart(history, label);
         fillTable(history, label);
-        result.hidden = false;
         if (moveFocus) {
             document.getElementById('result-heading').focus();
         }
@@ -167,6 +184,17 @@ locateButton.addEventListener('click', async () => {
     }
     say(locationStatus, message);
     locateButton.disabled = false;
+});
+
+// Redraw at the new width when the window is resized (or the phone turned).
+let resizeTimer = 0;
+window.addEventListener('resize', () => {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => {
+        if (drawn && !result.hidden) {
+            drawChart(drawn.history, drawn.label);
+        }
+    }, 150);
 });
 
 if (field('lat').value && field('lon').value) {
