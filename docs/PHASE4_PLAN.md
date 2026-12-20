@@ -1229,6 +1229,14 @@ password change, and the administration pages):
 - Moderation tools.
 - Keep the Temurin base images of `deploy/Dockerfile` patched: pin them by digest and let
   Dependabot (ecosystem `docker`) propose updates, as the Dockerfile's comments describe.
+- Usernames: also refuse invisible letters and symbols in new usernames (Hangul fillers
+  U+3164 and U+115F, U+2800, U+034F, variation selectors); `Validation.hasInvisibleCharacters`
+  accepts them today, so `ab` + U+3164 + `cd` can be registered. Make `revealInvisible` (desktop
+  `Tables` and the web client's `dom.js`) spell them out too, with U+2028 and U+2029 in stored
+  data. This changes which usernames are valid in the desktop, the importer and for existing
+  accounts, so it needs its own change and tests.
+- API wording: refusing a self-unban says "You cannot ban your own account"; it should say
+  unban.
 
 ## Appendix A — Alternatives considered (not chosen)
 
