@@ -31,6 +31,13 @@ on:
 permissions:
   contents: read
 
+env:
+  # Maven Central sometimes answers 429 (too many requests) or 503. The resolver of Maven 3.9.11
+  # (1.9.24) retries those 3 times, after 5, 10 and 15 s (a Retry-After header wins, up to 5 min);
+  # here 6 times, after 10, 20, 30, 40, 50 and 60 s. Maven reads MAVEN_ARGS before its own
+  # command line, and the settings only change how a download is retried.
+  MAVEN_ARGS: -Daether.connector.http.retryHandler.count=6 -Daether.connector.http.retryHandler.interval=10000
+
 jobs:
   browser-tests:
     runs-on: ubuntu-latest
@@ -66,7 +73,23 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: maven
+
+      - name: Maven cache
+        # Instead of setup-java's "cache: maven" (one key for all jobs, ~/.m2/repository only, no
+        # fallback): each job keeps what it downloads, the Maven distribution included, and a pom
+        # change restores the latest cache and downloads only what is new. The project's own
+        # artifacts never get in: no workflow runs "install". Old versions stay after pom changes,
+        # so the cache grows; to start empty, change the "maven-" prefix (e.g. to "maven-v2-") in
+        # every key and restore key of ci.yml, web-e2e.yml and release.yml.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: maven-${{ runner.os }}-web-e2e-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: |
+            maven-${{ runner.os }}-web-e2e-
+            maven-${{ runner.os }}-
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

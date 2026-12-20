@@ -38,6 +38,13 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # Maven Central sometimes answers 429 (too many requests) or 503. The resolver of Maven 3.9.11
+  # (1.9.24) retries those 3 times, after 5, 10 and 15 s (a Retry-After header wins, up to 5 min);
+  # here 6 times, after 10, 20, 30, 40, 50 and 60 s. Maven reads MAVEN_ARGS before its own
+  # command line, and the settings only change how a download is retried.
+  MAVEN_ARGS: -Daether.connector.http.retryHandler.count=6 -Daether.connector.http.retryHandler.interval=10000
+
 jobs:
   version:
     runs-on: ubuntu-latest
@@ -98,7 +105,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+      - name: Maven cache
+        # As in ci.yml. A tag run sees only its own caches and the default branch's, so on Linux
+        # it starts from the CI build's cache of master; the two Mac runners (arm64, Intel) need
+        # different JavaFX jars, hence the architecture in the key. Elsewhere the first release
+        # starts cold and relies on the retries above.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: maven-${{ runner.os }}-release-${{ runner.arch }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: |
+            maven-${{ runner.os }}-release-${{ runner.arch }}-
+            maven-${{ runner.os }}-ci-build-
+            maven-${{ runner.os }}-
       - name: Linux packaging tools
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y fakeroot xvfb
