@@ -1,5 +1,7 @@
 package server.importer;
 
+import model.Validation;
+
 /**
  * Text from an imported file as the import report shows it: short, on one line, with
  * invisible characters spelled out, so a hostile value can neither forge log lines nor look
@@ -46,9 +48,12 @@ final class ImportText {
         if (c == ' ') {
             return false;
         }
+        // The core's invisible characters (as in usernames: format, control, separators, Hangul
+        // fillers, variation selectors, braille blank ...), and everything else a report line
+        // should not show as is: spaces other than the plain one, unassigned, private use and
+        // lone surrogate code points.
         int type = Character.getType(c);
-        return type == Character.CONTROL || type == Character.FORMAT || type == Character.SPACE_SEPARATOR
-                || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR
+        return Validation.isInvisible(c) || type == Character.SPACE_SEPARATOR
                 || type == Character.UNASSIGNED || type == Character.PRIVATE_USE || type == Character.SURROGATE;
     }
 }

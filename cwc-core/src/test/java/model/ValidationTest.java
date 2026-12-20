@@ -81,7 +81,64 @@ class ValidationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"bob", "café", "日本", "o'neil", "a.b-c_d", "  bob  "})
+    @ValueSource(strings = {
+            "ab\u3164cd", "\u3164\u3164\u3164", "\u115Fab", "ab\u1160", "ab\uFFA0",   // Hangul fillers
+            "ab\u2800cd",                                                                 // braille blank
+            "a\u034Fb",                                                                   // grapheme joiner
+            "ab\uFE00", "ab\uFE0F", "ab\uDB40\uDD00", "ab\uDB40\uDDEF",                    // variation selectors
+            "ab\u180B", "ab\u180F", "ab\u17B4", "ab\u17B5",                               // Mongolian, Khmer
+            "ab\u2065", "ab\uFFF0", "ab\uFFF8", "ab\uDB40\uDC00", "ab\uDB43\uDFFF"})       // reserved ignorables
+    void newIdsMayNotContainInvisibleLettersAndSymbols(String id) {
+        assertTrue(Validation.isValidId(id), "an existing account with this id still loads and signs in");
+        assertFalse(Validation.isValidNewId(id));
+        assertTrue(Validation.hasInvisibleCharacters(id));
+        assertEquals(Optional.of(Validation.MSG_INVISIBLE_ID), Validation.validateRegistration(id, AccountType.User,
+                "Bob", "Smith", "b@example.com", "b@example.com", "secret1".toCharArray(), "secret1".toCharArray()));
+    }
+
+    @Test
+    void lineAndParagraphSeparatorsAreInvisibleAndNeverInAnId() {
+        for (String id : new String[] {"ab\u2028cd", "ab\u2029cd"}) {
+            assertTrue(Validation.hasInvisibleCharacters(id));
+            assertFalse(Validation.isValidId(id), "whitespace");
+            assertFalse(Validation.isValidNewId(id));
+        }
+    }
+
+    /** Unicode's Default_Ignorable_Code_Point (DerivedCoreProperties.txt), as ranges. */
+    private static final int[][] DEFAULT_IGNORABLE = {
+            {0x00AD, 0x00AD}, {0x034F, 0x034F}, {0x061C, 0x061C}, {0x115F, 0x1160}, {0x17B4, 0x17B5},
+            {0x180B, 0x180F}, {0x200B, 0x200F}, {0x202A, 0x202E}, {0x2060, 0x206F}, {0x3164, 0x3164},
+            {0xFE00, 0xFE0F}, {0xFEFF, 0xFEFF}, {0xFFA0, 0xFFA0}, {0xFFF0, 0xFFF8}, {0x1BCA0, 0x1BCA3},
+            {0x1D173, 0x1D17A}, {0xE0000, 0xE0FFF}};
+
+    @Test
+    void everyDefaultIgnorableCodePointIsInvisible() {
+        for (int[] range : DEFAULT_IGNORABLE) {
+            for (int c = range[0]; c <= range[1]; c++) {
+                assertTrue(Validation.isInvisible(c), String.format("U+%04X", c));
+            }
+        }
+        assertTrue(Validation.isInvisible(0x2800), "braille pattern blank");
+        assertTrue(Validation.isInvisible(0x2028));
+        assertTrue(Validation.isInvisible(0x2029));
+        assertTrue(Validation.isInvisible(0x0000));
+        assertTrue(Validation.isInvisible(0x009F));
+    }
+
+    @Test
+    void visibleCharactersAreNotInvisible() {
+        // Letters of many scripts, combining accents, digits, symbols, emoji and spaces (refused
+        // in ids as whitespace, not as invisible).
+        for (int c : new int[] {'a', 'Z', '0', '_', '.', 0x00E9, 0x0301, 0x05D0, 0x0627, 0x0915, 0x1100, 0x1161,
+                0x3131, 0xAC00, 0x65E5, 0x2801, 0x27FF, 0xFE10, 0xFF21, 0xFFA1, 0x1F600, 0xE1000, ' ', 0x3000}) {
+            assertFalse(Validation.isInvisible(c), String.format("U+%04X", c));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"bob", "café", "日本", "o'neil", "a.b-c_d", "  bob  ", "한글", "e\u0301mile",
+            "\u1100\u1161", "ab\uD83D\uDE00"})
     void ordinaryIdsAreValidNewIds(String id) {
         assertTrue(Validation.isValidNewId(id));
     }

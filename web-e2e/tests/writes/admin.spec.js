@@ -5,7 +5,7 @@
  * names spelled out safely. Other account types are refused (tests/roles.spec.js) and the
  * refusal is in the log.
  */
-const {test, expect, state, signIn, signOut, checkAxe} = require('../../support/fixtures');
+const {test, expect, state, signIn, signOut, checkAxe, sql} = require('../../support/fixtures');
 
 /** Signs in through the API as the desktop app does: a Bearer token, for changes "elsewhere". */
 async function desktopToken(request, account) {
@@ -151,8 +151,9 @@ test.describe('accounts', () => {
 });
 
 test('the security log pages back and spells out invisible characters', async ({page, request}) => {
-    // A sign-in attempt under a name with a right-to-left override and a zero-width space.
-    const crafted = 'e2e\u202Eresu\u200B';
+    // A sign-in attempt under a name with a right-to-left override, a zero-width space, a Hangul
+    // filler, a braille blank and a variation selector.
+    const crafted = 'e2e\u202Eresu\u200B\u3164\u2800\uFE0F';
     const refused = await request.post('/api/v1/auth/login', {
         headers: {'X-CWC-Client': 'desktop'},
         data: {username: crafted, password: 'wrong1password'}
@@ -165,9 +166,9 @@ test('the security log pages back and spells out invisible characters', async ({
     await expect(rows).toHaveCount(50);
     await checkAxe(page, 'security log');
     const failure = rows.filter({hasText: 'Login failed'}).first();
-    await expect(failure.locator('bdi').nth(1)).toHaveText('e2e<U+202E>resu<U+200B>');
-    // As text: nothing of the name became markup, and the override character is not in the page.
-    expect(await page.evaluate(() => document.body.innerText.includes('\u202E'))).toBe(false);
+    await expect(failure.locator('bdi').nth(1)).toHaveText('e2e<U+202E>resu<U+200B><U+3164><U+2800><U+FE0F>');
+    // As text: nothing of the name became markup, and none of those characters is in the page.
+    expect(await page.evaluate(() => /[\u202E\u200B\u3164\u2800\uFE0F]/.test(document.body.innerText))).toBe(false);
 
     await expect(page.locator('#log-status')).toHaveText('Showing 50 events; older ones are available.');
     const newest = Number(await rows.first().locator('td').first().textContent());
@@ -184,5 +185,28 @@ test('the security log pages back and spells out invisible characters', async ({
     await page.getByRole('button', {name: 'Show the newest'}).click();
     await expect(rows).toHaveCount(50);
     await expect(page.locator('#log-status')).toHaveText('Showing 50 events; older ones are available.');
+    await signOut(page);
+});
+
+test('the accounts list spells out invisible letters and symbols in an existing name', async ({page}) => {
+    // An account from before the rule was widened (e.g. imported): a Hangul filler and a braille
+    // blank in its name; and a line separator in another one's stored e-mail address.
+    const name = 'e2efill44\u3164\u2800';
+    sql("update accounts set username = :'p1', username_key = :'p2', last_name = 'Filler' where username_key = 'e2efill44'",
+        name, name.toLowerCase());
+    sql("update accounts set email = :'p1' where username_key = 'e2efill43'", 'fill\u2028ed@example.org');
+    await signIn(page, state().accounts.admin);
+    await page.goto('/admin/accounts');
+    const heading = page.locator('#account-list h2').filter({hasText: 'e2efill44'});
+    await expect(heading).toHaveText('e2efill44<U+3164><U+2800>');
+    await expect(page.locator('#account-list > li').filter({hasText: 'e2efill43'})).toContainText('fill<U+2028>ed@example.org');
+    expect(await page.evaluate(() => /[\u3164\u2800\u2028]/.test(document.body.innerText))).toBe(false);
+    await page.getByRole('heading', {name: 'e2efill44<U+3164><U+2800>', exact: true}).locator('..')
+        .getByRole('button', {name: 'Sign out everywhere'}).click();
+    await page.getByRole('group').getByRole('button', {name: 'Sign out everywhere'}).click();
+    await expect(page.locator('#admin-status')).toHaveText('Signed e2efill44<U+3164><U+2800> out everywhere (0 sessions).');
+    // The security log names it the same way.
+    await page.goto('/admin/security-log');
+    await expect(page.locator('#log-table tbody tr').first().locator('bdi').nth(1)).toHaveText('e2efill44<U+3164><U+2800>');
     await signOut(page);
 });

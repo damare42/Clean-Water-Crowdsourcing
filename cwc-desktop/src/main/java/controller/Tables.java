@@ -11,6 +11,7 @@ import javafx.scene.control.TableView;
 import javafx.scene.control.Tooltip;
 import javafx.scene.text.Text;
 
+import java.util.Locale;
 import java.util.function.Function;
 
 /**
@@ -22,9 +23,11 @@ final class Tables {
     }
 
     /**
-     * Shows invisible characters (format characters such as bidi controls and zero-width
-     * spaces, and control characters) as {@code <U+202E>}, so that a name containing them
-     * cannot pass for another one in the administrators' tables.
+     * Shows invisible characters ({@link model.Validation#isInvisible(int)}: format and control
+     * characters such as bidi controls and zero-width spaces, line and paragraph separators,
+     * Hangul fillers, variation selectors, the braille blank ...) as {@code <U+202E>}, so that
+     * a name containing them cannot pass for another one in the administrators' tables. The web
+     * client's {@code revealInvisible} (static/js/dom.js) shows the same characters the same way.
      *
      * @param text the text, or null
      * @return the text with those characters spelled out ("" for null)
@@ -38,9 +41,8 @@ final class Tables {
         }
         StringBuilder shown = new StringBuilder();
         text.codePoints().forEach(c -> {
-            int type = Character.getType(c);
-            if (type == Character.FORMAT || type == Character.CONTROL) {
-                shown.append(String.format("<U+%04X>", c));
+            if (model.Validation.isInvisible(c)) {
+                shown.append(String.format(Locale.ROOT, "<U+%04X>", c));
             } else {
                 shown.appendCodePoint(c);
             }

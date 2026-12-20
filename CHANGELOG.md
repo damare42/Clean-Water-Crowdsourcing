@@ -92,6 +92,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stored.
 
 ### Changed
+- New usernames also may not contain invisible letters and symbols: the Hangul fillers
+  (U+115F, U+1160, U+3164, U+FFA0), the blank braille pattern (U+2800), the combining grapheme
+  joiner (U+034F), variation selectors (U+FE00–U+FE0F, U+E0100–U+E01EF) and the rest of
+  Unicode's default ignorable characters, besides format and control characters as before.
+  This applies to registration (desktop, API), `create-admin` and `import-sqlite` (such
+  accounts are refused and listed, as before for format characters). Existing accounts with
+  such names still sign in. The administrators' tables (desktop and web) and the import report
+  spell these characters out too, and U+2028/U+2029 in stored text.
 - The security log keeps events for at least 30 days: `CWC_SECURITY_LOG_RETENTION_DAYS`
   below 30 is refused at start-up (it was 1).
 - The admin API checks the Admin permission before it looks at the request's parameters, so

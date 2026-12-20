@@ -120,15 +120,20 @@ export function username(name) {
     return el('bdi', {className: 'username', text: String(name)});
 }
 
+// The characters model.Validation.isInvisible names, as the desktop app's admin tables spell
+// them out (controller.Tables.revealInvisible): categories Cf, Cc, Zl and Zp, Unicode's
+// Default_Ignorable_Code_Point (Hangul fillers, variation selectors, the grapheme joiner ...)
+// and U+2800 braille pattern blank.
+const INVISIBLE = /[\p{Cf}\p{Cc}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
+
 /**
- * @returns {string} the text with invisible characters (format and control characters, e.g.
- *          text-direction controls and zero-width spaces) spelled out as <U+202E>, as the
- *          desktop app's admin tables show them (controller.Tables.revealInvisible)
+ * @returns {string} the text with invisible characters (see INVISIBLE) spelled out as
+ *          <U+202E>, as the desktop app's admin tables show them
  */
 export function revealInvisible(text) {
     let shown = '';
     for (const ch of String(text)) {
-        shown += /[\p{Cf}\p{Cc}]/u.test(ch)
+        shown += INVISIBLE.test(ch)
             ? '<U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') + '>'
             : ch;
     }

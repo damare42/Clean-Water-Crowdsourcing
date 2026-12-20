@@ -213,6 +213,11 @@ class DesktopDatabaseTest {
                 "INSERT INTO accounts VALUES ('blob', x'00ff', 'User', '" + hash + "', 'A', 'B', 'a@example.org', '', '', 0)",
                 "INSERT INTO accounts VALUES ('e​ve', 'e​ve', 'User', '" + hash
                         + "', 'A', 'B', 'a@example.org', '', '', 0)",
+                // Invisible letters and symbols: refused like the format characters above.
+                "INSERT INTO accounts VALUES ('ha\u3164na', 'ha\u3164na', 'User', '" + hash
+                        + "', 'A', 'B', 'a@example.org', '', '', 0)",
+                "INSERT INTO accounts VALUES ('br\u2800il', 'br\u2800il', 'User', '" + hash
+                        + "', 'A', 'B', 'a@example.org', '', '', 0)",
                 "INSERT INTO accounts VALUES ('mallory', 'Trudy', 'User', '" + hash + "', 'A', 'B', 'a@example.org', '', '', 0)",
                 "INSERT INTO accounts VALUES ('root2', 'root2', 'Root', '" + hash + "', 'A', 'B', 'a@example.org', '', '', 0)",
                 "INSERT INTO accounts VALUES ('plain', 'plain', 'User', 'secret1', 'A', 'B', 'a@example.org', '', '', 0)",
@@ -231,10 +236,12 @@ class DesktopDatabaseTest {
             List<DesktopRow<DesktopAccount>> rows = collect(db::accounts);
             assertEquals(List.of("good"), valid(rows).stream().map(DesktopAccount::username).toList());
             Map<String, String> refused = invalid(rows);
-            assertEquals(13, refused.size(), refused::toString);
+            assertEquals(15, refused.size(), refused::toString);
             assertTrue(refused.get("huge").contains("too long"), refused::toString);
             assertTrue(refused.get("blob").contains("binary data"), refused::toString);
             assertTrue(refused.get("e\\u200Bve").contains("invisible"), refused::toString);
+            assertTrue(refused.get("ha\\u3164na").contains("invisible"), refused::toString);
+            assertTrue(refused.get("br\\u2800il").contains("invisible"), refused::toString);
             assertTrue(refused.get("Trudy").contains("does not match"), refused::toString);
             assertTrue(refused.get("root2").contains("account type Root is not one of"), refused::toString);
             assertTrue(refused.get("plain").contains("password hash"), refused::toString);
@@ -301,6 +308,7 @@ class DesktopDatabaseTest {
     @Test
     void showsInvisibleCharactersAndCutsLongValues() {
         assertEquals("a\\u202Eb\\u000Ac", ImportText.show("a‮b\nc"));
+        assertEquals("ha\\u3164na\\u2800\\uFE0F\\u2028", ImportText.show("ha\u3164na\u2800\uFE0F\u2028"));
         assertEquals("x".repeat(ImportText.MAX_SHOWN) + "...", ImportText.show("x".repeat(500)));
         assertEquals("(unreadable)", ImportText.show(null));
     }
