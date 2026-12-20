@@ -25,6 +25,12 @@ final class PageExceptionResolver implements HandlerExceptionResolver, Ordered {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(PageExceptionResolver.class);
 
+    private final WebAssets assets;
+
+    PageExceptionResolver(WebAssets assets) {
+        this.assets = assets;
+    }
+
     /** Thrown by a page for an unknown report number. */
     static final class PageNotFoundException extends RuntimeException {
         PageNotFoundException() {
@@ -52,7 +58,7 @@ final class PageExceptionResolver implements HandlerExceptionResolver, Ordered {
             status = HttpStatus.INTERNAL_SERVER_ERROR;
             message = ErrorGuardFilter.MSG_UNEXPECTED + ".";
         }
-        Map<String, Object> model = PageModel.common(request, "");
+        Map<String, Object> model = PageModel.common(request, "", assets);
         model.put("status", status.value());
         model.put("heading", status.getReasonPhrase());
         model.put("message", message);

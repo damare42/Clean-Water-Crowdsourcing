@@ -25,7 +25,7 @@
              th:attr="data-tile-url=${tileUrl},data-tile-max-zoom=${tileMaxZoom},data-tile-attribution=${tileAttribution},data-with-purity=${withPurity}"></div>
     </div>
 </main>
-<script th:src="@{/assets/leaflet/leaflet.js}"></script>
-<script type="module" th:src="@{/assets/js/map.js}"></script>
+<script th:src="@{${assets + '/leaflet/leaflet.js'}}"></script>
+<script type="module" th:src="@{${assets + '/js/map.js'}}"></script>
 </body>
 </html>

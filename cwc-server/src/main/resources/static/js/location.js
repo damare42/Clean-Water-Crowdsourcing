@@ -2,7 +2,7 @@
  * Where the user is, for the map and the purity history:
  * - the browser's geolocation, only after the user asks for it (a "Use my location" button);
  * - otherwise the approximate position of the browser's time zone, from the time zone table
- *   the desktop app uses (tzdata's principal city per zone, /assets/geo/zone-coordinates.tsv).
+ *   the desktop app uses (tzdata's principal city per zone, geo/zone-coordinates.tsv).
  *   The table is the same for everyone, so the server never learns the zone; there is no IP
  *   lookup.
  */
@@ -14,7 +14,8 @@ let zones = null;
 
 async function zoneTable() {
     if (!zones) {
-        zones = fetch('/assets/geo/zone-coordinates.tsv', {credentials: 'same-origin'})
+        // Next to this module, so under the same versioned (long-cached) path.
+        zones = fetch(new URL('../geo/zone-coordinates.tsv', import.meta.url), {credentials: 'same-origin'})
             .then((response) => (response.ok ? response.text() : ''))
             .then((text) => {
                 const table = new Map();

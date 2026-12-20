@@ -254,6 +254,53 @@ class WebPagesTest {
     }
 
     @Test
+    void versionedFilesAreCachedForAYearButPagesAndTheApiNever() {
+        ApiClient web = signedIn("cacher", AccountType.Manager);
+        Matcher signIn = Pattern.compile("src=\"/assets/([0-9a-f]{16})/js/signin\\.js\"")
+                .matcher(page(browser(), "/signin").body());
+        assertTrue(signIn.find(), "the sign-in page loads its script from a versioned path");
+        String base = "/assets/" + signIn.group(1);
+
+        // Every file reference of every page uses the same version.
+        Pattern reference = Pattern.compile("(?:src|href)=\"(/assets/[^\"]*)\"");
+        for (String path : PAGES) {
+            Response r = page(web, path);
+            assertTrue(r.header("Cache-Control").orElseThrow().contains("no-store"), path);
+            Matcher m = reference.matcher(r.body());
+            int references = 0;
+            while (m.find()) {
+                references++;
+                assertTrue(m.group(1).startsWith(base + "/"), path + ": " + m.group(1));
+            }
+            assertTrue(references >= 3, path + ": favicon, stylesheet and script");
+        }
+        // The versioned files, including what modules import and stylesheets refer to
+        // relatively (api.js, Leaflet's images, the time zone table).
+        for (String file : List.of("/js/map.js", "/js/api.js", "/css/app.css", "/leaflet/leaflet.css",
+                "/leaflet/images/layers.png", "/geo/zone-coordinates.tsv", "/img/favicon.svg")) {
+            Response r = web.get(base + file, "Accept", "*/*");
+            assertEquals(200, r.status(), file);
+            String cache = r.header("Cache-Control").orElseThrow();
+            assertTrue(cache.contains("max-age=31536000") && cache.contains("public") && cache.contains("immutable"),
+                    file + ": " + cache);
+            assertFalse(cache.contains("no-store"), file + ": " + cache);
+            assertTrue(r.header("Content-Security-Policy").isPresent(), file);
+        }
+        // An old (or made-up) version is not found, and that answer is not cached.
+        Response old = web.get("/assets/0123456789abcdef/js/map.js", "Accept", "*/*");
+        assertEquals(base.equals("/assets/0123456789abcdef") ? 200 : 404, old.status());
+        assertTrue(old.header("Cache-Control").orElse("no-store").contains("no-store"), old.headers().toString());
+        assertEquals(404, web.get(base + "/js/nowhere.js", "Accept", "*/*").status());
+        // The unversioned files still work, without caching.
+        Response plain = web.get("/assets/js/map.js", "Accept", "*/*");
+        assertEquals(200, plain.status());
+        assertTrue(plain.header("Cache-Control").orElseThrow().contains("no-store"));
+        // The API and errors stay uncached.
+        assertTrue(web.get("/api/v1/auth/me").header("Cache-Control").orElseThrow().contains("no-store"));
+        assertTrue(page(web, "/nowhere").header("Cache-Control").orElseThrow().contains("no-store"));
+    }
+
+    @Test
     void pageWritesStillNeedTheCsrfToken() {
         ApiClient web = signedIn("writer", AccountType.User);
         web.forgetCsrf();

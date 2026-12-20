@@ -32,10 +32,12 @@ public class PageController {
 
     private final DenialThrottle access;
     private final TileProvider tiles;
+    private final WebAssets assets;
     private final String tileAttribution;
 
-    public PageController(DenialThrottle access, TileProvider tiles, JsonMapper json) {
+    public PageController(DenialThrottle access, TileProvider tiles, JsonMapper json, WebAssets assets) {
         this.access = access;
+        this.assets = assets;
         this.tiles = tiles;
         this.tileAttribution = json.writeValueAsString(tiles.attribution());
     }
@@ -50,7 +52,7 @@ public class PageController {
         if (PageModel.session() != null) {
             return "redirect:/map";
         }
-        model.addAllAttributes(PageModel.common(request, ""));
+        model.addAllAttributes(PageModel.common(request, "", assets));
         model.addAttribute("notice", SignInNotice.of(reason));
         return "signin";
     }
@@ -60,7 +62,7 @@ public class PageController {
         if (PageModel.session() != null) {
             return "redirect:/map";
         }
-        model.addAllAttributes(PageModel.common(request, ""));
+        model.addAllAttributes(PageModel.common(request, "", assets));
         model.addAttribute("accountTypes", AccountType.selfRegistrable());
         return "register";
     }
@@ -120,7 +122,7 @@ public class PageController {
             throw new IllegalStateException("A page needs a signed-in session");
         }
         access.require(session, permission);
-        model.addAllAttributes(PageModel.common(request, item.id()));
+        model.addAllAttributes(PageModel.common(request, item.id(), assets));
         return session;
     }
 

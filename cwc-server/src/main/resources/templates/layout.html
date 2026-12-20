@@ -11,17 +11,17 @@
     <!-- Sent back in X-CSRF-TOKEN with every state-changing request (static/js/api.js). -->
     <meta name="csrf-token" th:content="${csrfToken}">
     <title th:text="${title} + ' - Clean Water Crowdsourcing'">Clean Water Crowdsourcing</title>
-    <link rel="icon" type="image/svg+xml" th:href="@{/assets/img/favicon.svg}">
-    <link th:if="${withMap}" rel="stylesheet" th:href="@{/assets/leaflet/leaflet.css}">
-    <link rel="stylesheet" th:href="@{/assets/css/app.css}">
-    <link th:if="${withMap}" rel="stylesheet" th:href="@{/assets/css/map.css}">
+    <link rel="icon" type="image/svg+xml" th:href="@{${assets + '/img/favicon.svg'}}">
+    <link th:if="${withMap}" rel="stylesheet" th:href="@{${assets + '/leaflet/leaflet.css'}}">
+    <link rel="stylesheet" th:href="@{${assets + '/css/app.css'}}">
+    <link th:if="${withMap}" rel="stylesheet" th:href="@{${assets + '/css/map.css'}}">
 </head>
 <body>
 <header th:fragment="header" class="site-header">
     <a class="skip-link" href="#main">Skip to main content</a>
     <div class="site-header-inner">
         <a class="brand" th:href="${account != null} ? @{/map} : @{/signin}">
-            <img th:src="@{/assets/img/favicon.svg}" alt="" width="28" height="28">
+            <img th:src="@{${assets + '/img/favicon.svg'}}" alt="" width="28" height="28">
             <span>Clean Water Crowdsourcing</span>
         </a>
         <nav th:if="${!nav.isEmpty()}" class="main-nav" aria-label="Main">
