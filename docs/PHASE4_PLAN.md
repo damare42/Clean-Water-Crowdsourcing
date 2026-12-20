@@ -1263,6 +1263,17 @@ password change, and the administration pages):
   ban "You cannot ban your own account", delete "You cannot delete your own account", sign out
   everywhere "You cannot sign out your own account everywhere; use Log out instead". The
   OpenAPI document names no message texts, so it is unchanged.
+- Maven Central rate limits in CI (C1): downloads sometimes failed with HTTP 429 (a Spring
+  Boot POM, `maven-failsafe-plugin`). setup-java's `cache: maven` keeps only
+  `~/.m2/repository`, under a key the first finishing job saves, with no fallback, so the
+  integration-test jobs started without failsafe and any pom change meant a cold start.
+  `ci.yml` and `web-e2e.yml` now use `actions/cache` per job (`~/.m2/repository` and
+  `~/.m2/wrapper`, without `edu/cwc`), keyed on the poms and the wrapper properties, with
+  restore keys; the two integration-test legs share one key, as they download the same
+  things. Every workflow sets `MAVEN_ARGS` so the resolver retries 429/503 6 times, after
+  10, 20 … 60 s (default 3 times, after 5, 10, 15 s; a `Retry-After` header wins). The
+  release keeps setup-java's cache. The Docker image build (`deploy-config.yml`) still
+  downloads inside `docker build` without these settings.
 
 ## Appendix A — Alternatives considered (not chosen)
 

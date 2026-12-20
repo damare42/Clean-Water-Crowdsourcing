@@ -38,6 +38,16 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # Maven Central sometimes answers 429 (too many requests) or 503. The resolver of Maven 3.9.11
+  # (1.9.24) retries those 3 times, after 5, 10 and 15 s (a Retry-After header wins, up to 5 min);
+  # here 6 times, after 10, 20, 30, 40, 50 and 60 s. Maven reads MAVEN_ARGS before its own
+  # command line, and the settings only change how a download is retried.
+  # The release keeps setup-java's own Maven cache ("cache: maven"): it runs rarely, on three
+  # systems, and since the other workflows use their own cache keys, only release runs write
+  # the caches it starts from.
+  MAVEN_ARGS: -Daether.connector.http.retryHandler.count=6 -Daether.connector.http.retryHandler.interval=10000
+
 jobs:
   version:
     runs-on: ubuntu-latest

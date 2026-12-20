@@ -112,6 +112,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   separators (U+2028, U+2029) as line breaks.
 - `cwc-core` may only use the `java.base` and `java.logging` JDK modules (compiler check).
 - The release workflow builds and tests only the desktop app and the core.
+- CI: each job of the CI and web end-to-end workflows keeps its own Maven cache (downloaded
+  artifacts and the Maven distribution; not the project's own artifacts), and after a pom
+  change starts from the latest one instead of downloading everything again. All workflows
+  retry a Maven Central answer of 429 or 503 up to 6 times, waiting 10 to 60 s.
 - `CWC_TILE_HOST` is replaced by `CWC_TILE_URL` (and its companions above). The
   Content-Security-Policy now starts with `default-src 'none'` and allows the tile origin for
   images and data (`img-src`, `connect-src`), never a wildcard.
