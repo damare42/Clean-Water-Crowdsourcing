@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<!--
+    The accounts, for administrators (static/js/admin-accounts.js): /api/v1/admin/accounts and
+    its actions. Ban, "sign out everywhere" and delete ask for confirmation first.
+-->
+<head th:replace="~{layout :: head('Accounts')}"></head>
+<body class="page-admin">
+<header th:replace="~{layout :: header}"></header>
+<main id="main" class="content" tabindex="-1">
+    <h1>Accounts</h1>
+    <p class="lead">Every account except deleted ones, in username order. Invisible characters in names are spelled
+        out, e.g. &lt;U+202E&gt;. Your own account cannot be changed here.</p>
+    <p id="admin-status" class="status-line" role="status" tabindex="-1">Loading accounts&hellip;</p>
+    <ul id="account-list" class="admin-list" th:attr="data-self=${selfId}"></ul>
+    <button type="button" class="btn" id="load-more" hidden>Load more</button>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script type="module" th:src="@{${assets + '/js/admin-accounts.js'}}"></script>
+</body>
+</html>

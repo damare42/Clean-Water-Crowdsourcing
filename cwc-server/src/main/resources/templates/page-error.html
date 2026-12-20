@@ -10,6 +10,6 @@
           th:text="${account != null} ? 'Back to the map' : 'Sign in'">Back</a></p>
 </main>
 <footer th:replace="~{layout :: footer}"></footer>
-<script th:if="${account != null}" type="module" th:src="@{/assets/js/layout.js}"></script>
+<script th:if="${account != null}" type="module" th:src="@{${assets + '/js/layout.js'}}"></script>
 </body>
 </html>

@@ -4,7 +4,8 @@
  * - the administrator with the server's create-admin command (password on stdin);
  * - one account per role and a few for the sign-in tests, registered through the API as the
  *   desktop app does (Bearer tokens, so no browser session is involved);
- * - 30 water source and 30 purity reports around Atlanta, so the lists need "Load more".
+ * - 30 water source and 30 purity reports around Atlanta, so the lists need "Load more";
+ * - enough accounts that the administrators' list needs "Load more" too.
  * The passwords are random for each run and reach the tests through CWC_E2E_STATE.
  */
 const crypto = require('node:crypto');
@@ -14,6 +15,7 @@ const SOURCE_CONDITIONS = ['Potable', 'Clear', 'Muddy', 'Waste'];
 const SOURCE_TYPES = ['Lake', 'River', 'Creek', 'Well', 'Stream', 'Pond', 'Oasis', 'Spout'];
 const PURITY_CONDITIONS = ['Safe', 'Treatable', 'Unsafe'];
 const REPORTS = 30;
+const FILLER_ACCOUNTS = 45;
 
 function password() {
     return 'Pw' + crypto.randomBytes(12).toString('hex');
@@ -41,8 +43,18 @@ module.exports = async (config) => {
         manager: {username: 'e2emanager', type: 'Manager', password: password()},
         banned: {username: 'e2ebanned', type: 'User', password: password()},
         locked: {username: 'e2elocked', type: 'User', password: password()},
-        expiring: {username: 'e2eexpiring', type: 'Worker', password: password()}
+        expiring: {username: 'e2eexpiring', type: 'Worker', password: password()},
+        // Changed by the writing tests (tests/writes): their own accounts.
+        profile: {username: 'e2eprofile', type: 'Worker', password: password()},
+        pwlock: {username: 'e2epwlock', type: 'User', password: password()},
+        target: {username: 'e2etarget', type: 'User', password: password()},
+        target2: {username: 'e2etarget2', type: 'Worker', password: password()},
+        target3: {username: 'e2etarget3', type: 'User', password: password()}
     };
+    // More accounts than one page of the administrators' list (50): "Load more".
+    for (let i = 1; i <= FILLER_ACCOUNTS; i++) {
+        accounts['filler' + i] = {username: 'e2efill' + String(i).padStart(2, '0'), type: 'User', password: password()};
+    }
 
     const admin = spawnSync('java', ['-jar', jar, 'create-admin', '--id', accounts.admin.username,
         '--email', 'admin@example.org', '--first-name', 'Ada', '--last-name', 'Admin'], {
@@ -65,9 +77,12 @@ module.exports = async (config) => {
             account.id = session.account.id;
             continue;
         }
+        // Names are letters only: "filler12" registers as Test Filler.
+        const name = role.replace(/[^a-z]/g, '');
         const session = await call(baseURL, 'POST', '/api/v1/auth/register', {
-            username: account.username, accountType: account.type, firstName: 'Test', lastName: role[0].toUpperCase()
-                + role.slice(1), email: account.username + '@example.org', password: account.password
+            username: account.username, accountType: account.type, firstName: 'Test',
+            lastName: name[0].toUpperCase() + name.slice(1), email: account.username + '@example.org',
+            password: account.password
         });
         tokens[role] = session.token;
         account.id = session.account.id;

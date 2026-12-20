@@ -666,7 +666,8 @@ two path changes:
   - **One background thread:** a stalled request (up to 15 s) delays the next one, e.g. a local
     sign-in right after switching away from a stalled server. Consider an executor per backend.
   - **No confirmation for a report filed just before signing out:** the report is filed but the
-    toast is dropped with the old session. Acceptable; revisit with the web client.
+    toast is dropped with the old session. Acceptable; revisit with the web client. (P4.7b: the
+    web client confirms on the new report's page, `?filed=1`; the desktop is unchanged.)
 
 **Work**
 - The client interfaces from §3.2: local and remote implementations.
@@ -1079,14 +1080,15 @@ stays an owner action (decision 4). Notes on how it was built:
 
 ### P4.7 — Web client
 
-**Status: P4.7a done** (commits P4.7a1–P4.7a7); **P4.7b open** (report forms, profile,
-administration pages). Notes on how P4.7a was built:
+**Status: done** (P4.7a: commits P4.7a1–P4.7a7; P4.7b: commits P4.7b1–P4.7b7). Acceptance
+1–4 hold (in Playwright's Chromium, see the deviations). Notes on how P4.7a was built:
 
 - **Pages** (`server.web.pages`): Spring MVC with Thymeleaf. Each page is a shell; its ES
   module (`static/js`) reads `/api/v1`, so the API's permissions, paging, messages and errors
   apply unchanged, and data only reaches the DOM as text (`textContent`, no `innerHTML`). Pages:
   `/signin`, `/register`, `/map`, `/reports/source[/{n}]`, `/reports/purity[/{n}]`,
-  `/history`. The navigation and the 403 follow the account's permissions; a page denial is
+  `/history` (P4.7b adds `/reports/source/new`, `/reports/purity/new`, `/profile`,
+  `/admin/accounts` and `/admin/security-log`). The navigation and the 403 follow the account's permissions; a page denial is
   recorded like an API denial (`DenialThrottle`). Errors on pages are pages (403, 404, 500),
   the API keeps its problem details.
 - **Sessions:** a signed-out browser asking for a page is redirected to `/signin`; with a
@@ -1125,8 +1127,8 @@ administration pages). Notes on how P4.7a was built:
   with `npx playwright install --with-deps chromium` at the lockfile's version); the purity
   history is in P4.7a, not P4.7b; `default-src 'none'` instead of `'self'`; `connect-src`
   also allows the tile origin (Leaflet does not need it, but a provider's vector or JSON
-  styles would); static files are served without long-lived caching (`no-store`, as every
-  response) until P4.7b adds versioned asset URLs.
+  styles would); static files were served without long-lived caching (`no-store`, as every
+  response) until P4.7b1 added versioned asset URLs.
 - **Fixed after review (P4.7a7, a P4.1 bug):** a CSRF token of the right length that could
   not be un-masked (bytes that are not UTF-8 afterwards, e.g. a random value or a real token
   with its first character changed) made `POST /api/v1/auth/login`, or any other write, answer
@@ -1134,8 +1136,65 @@ administration pages). Notes on how P4.7a was built:
   treats it as a missing token: the ordinary 403 problem, a DEBUG line at most (regression
   test in `AuthApiScenarios`, hermetic and -Pit).
 
-**P4.7b work list** (besides the report forms, the profile and password change, and the
-administration pages):
+Notes on how P4.7b was built:
+
+- **Versioned assets (P4.7b1):** `WebAssets` hashes every file under `static/` when the
+  server starts (SHA-256 of the sorted paths and contents, 16 hex digits); pages link
+  `/assets/<version>/…`, served with `Cache-Control: max-age=31536000, public, immutable`
+  (Spring Security leaves a `Cache-Control` already set alone). Relative module imports and
+  `import.meta.url` stay inside the version. Any other version answers 404: one version is
+  served at a time, so a page loaded before an upgrade needs a reload; one hash covers all
+  files, so any change renews every address. Pages and the API stay `no-store`.
+- **Report forms (P4.7b3):** `/reports/source/new` (`SUBMIT_SOURCE_REPORT`) and
+  `/reports/purity/new` (`SUBMIT_PURITY_REPORT`), linked from the lists, the map's panel and a
+  report's page ("File a purity report here", with its coordinates). The place: latitude and
+  longitude fields (the keyboard way), a click on a picker map (the map pages share
+  `basemap.js`; longitudes are wrapped into ±180), or **Use my location** (browser position
+  only: a time zone's area is far too rough for a report). The API's problems carry only a
+  `detail`, so the server puts the core's messages (`model.Validation`) into each field's
+  `data-invalid`; the page checks with the same rules (plain decimals only, the ranges,
+  required choices) and shows each message at its field (`aria-describedby`, `aria-invalid`,
+  focus on the first), and an API message equal to a field's message is shown at that field,
+  any other in the form's alert. After filing, the browser goes to the new report's page with
+  `?filed=1`, which shows and focuses "Thank you. … has been filed." (the web answer to the
+  P4.3 follow-up about a dropped confirmation: the page itself confirms, whatever happens to
+  the session afterwards). Reports cannot be edited: the API has no endpoint for it.
+- **Profile (P4.7b4):** `/profile` for every account type, linked from the username in the
+  header. Details: `GET /api/v1/auth/me`, `PATCH /api/v1/me` (names checked on the page, the
+  e-mail address by the API, its message at the field). Password: `POST
+  /api/v1/auth/password`; the page checks the new password's rule and the confirmation, the
+  API the current password (its message at the field, which is emptied), the lockout and the
+  rate limit (in the alert). Success says that the other sessions were signed out.
+- **Administration (P4.7b5):** `/admin/accounts` and `/admin/security-log`
+  (`MANAGE_USERS`; navigation entries Accounts and Security log). Accounts as cards with
+  **Load more**: **Ban** / **Unban**, **Sign out everywhere**, **Delete**. Ban, sign out and
+  delete first ask in the account's row (a group with the question, focus on **Cancel**, so
+  Enter alone changes nothing; Escape cancels), like the desktop's delete confirmation; unban
+  acts at once. The API's 409 and 404 messages appear in the row (role `alert`); one's own
+  account has no actions. The security log is a table (horizontally scrollable on phones,
+  focusable region) with **Load older** and **Show the newest**, the desktop's event labels
+  (passed by the server) and badge colours. Usernames, names and details are text inside
+  `<bdi>`, with format and control characters spelled out (`<U+202E>`, as
+  `controller.Tables.revealInvisible`). No role change or unlock: the API has neither.
+- **Tests:** `WebPagesTest` now also covers the forms (the core's messages in the markup,
+  labels, the links per role, `?filed=1`), the profile (messages, the header link, the other
+  session ended by a password change), the admin pages (the administrator's id, the event
+  labels) and the CSRF token on every new write; the role matrix includes the new pages, with
+  denials recorded. `web-e2e/` has 41 tests in two Playwright projects: `reading` (as before,
+  plus the new pages in the role matrix, CSP, axe and screenshots, the caching headers, every
+  new write refused without the CSRF token, chart labels 12 px on screen at every width) and
+  `writing`, which runs after it because it changes data (`tests/writes/`: each role filing,
+  the validation messages, API refusals at their field, a refused CSRF token fetched again
+  once, keyboard-only filing, the device position, the profile and password change with the
+  other session signed out, the lockout through the password form, the administrators'
+  actions with their confirmations, refusals and the log, invisible characters spelled out).
+  `CWC_E2E_CHROMIUM` lets the tests use an installed Chromium.
+- **Deviations:** still Playwright's Chromium, not an installed Chrome (acceptance 1); no
+  report editing, role change or unlock (not in the API); the confirmation is an inline panel,
+  not a modal dialog; an old asset version answers 404 rather than being kept.
+
+**P4.7b work list** (done in P4.7b1 and P4.7b2, besides the report forms, the profile and
+password change, and the administration pages):
 - Show usernames inside `<bdi>` (report lists, popups, the header), as the desktop admin
   tables spell out invisible characters, so a name with text-direction characters cannot
   reorder the text around it.
@@ -1170,6 +1229,14 @@ administration pages):
 - Moderation tools.
 - Keep the Temurin base images of `deploy/Dockerfile` patched: pin them by digest and let
   Dependabot (ecosystem `docker`) propose updates, as the Dockerfile's comments describe.
+- Usernames: also refuse invisible letters and symbols in new usernames (Hangul fillers
+  U+3164 and U+115F, U+2800, U+034F, variation selectors); `Validation.hasInvisibleCharacters`
+  accepts them today, so `ab` + U+3164 + `cd` can be registered. Make `revealInvisible` (desktop
+  `Tables` and the web client's `dom.js`) spell them out too, with U+2028 and U+2029 in stored
+  data. This changes which usernames are valid in the desktop, the importer and for existing
+  accounts, so it needs its own change and tests.
+- API wording: refusing a self-unban says "You cannot ban your own account"; it should say
+  unban.
 
 ## Appendix A — Alternatives considered (not chosen)
 

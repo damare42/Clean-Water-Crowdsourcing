@@ -3,34 +3,7 @@
  * Accessibility: axe-core (no serious or critical findings) on every page, and the main flow
  * with the keyboard only, with a visible focus indicator at every stop.
  */
-const {test, expect, state, signIn, checkAxe} = require('../support/fixtures');
-
-/** Whether the focused element shows a focus indicator (an outline or a box shadow). */
-async function focusVisible(page) {
-    return page.evaluate(() => {
-        const element = document.activeElement;
-        if (!element || element === document.body) {
-            return {ok: false, what: 'nothing focused'};
-        }
-        const style = window.getComputedStyle(element);
-        const outline = style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) >= 2;
-        const shadow = style.boxShadow && style.boxShadow !== 'none';
-        return {ok: outline || shadow, what: element.tagName + ' ' + (element.textContent || element.id).trim().slice(0, 40)};
-    });
-}
-
-/** Presses Tab until the focused element matches, checking the focus indicator at each stop. */
-async function tabTo(page, matches, max = 250) {
-    for (let i = 0; i < max; i++) {
-        await page.keyboard.press('Tab');
-        const focus = await focusVisible(page);
-        expect(focus.ok, 'visible focus on ' + focus.what).toBe(true);
-        if (await page.evaluate(matches)) {
-            return;
-        }
-    }
-    throw new Error('Tab never reached the element');
-}
+const {test, expect, state, signIn, checkAxe, focusVisible, tabTo} = require('../support/fixtures');
 
 test.describe('axe', () => {
     // The 403 and 404 pages are expected here.
@@ -66,6 +39,18 @@ test.describe('axe', () => {
         await page.getByRole('link', {name: 'Purity history here'}).click();
         await expect(page.locator('#chart svg')).toBeVisible();
         await checkAxe(page, 'purity history');
+        for (const kind of ['source', 'purity']) {
+            await page.goto('/reports/' + kind + '/new');
+            await expect(page.locator('#pick-map .leaflet-tile-loaded').first()).toBeVisible();
+            await checkAxe(page, kind + ' report form');
+            // With every field refused: the messages are linked to their fields.
+            await page.getByRole('button', {name: 'File report'}).click();
+            await expect(page.locator('#latitude')).toBeFocused();
+            await checkAxe(page, kind + ' report form with errors');
+        }
+        await page.goto('/reports/source/2?filed=1');
+        await expect(page.locator('#filed-notice')).toBeFocused();
+        await checkAxe(page, 'report just filed');
         await page.goto('/reports/source/x1');
         await expect(page.getByRole('heading', {level: 1})).toHaveText('Not Found');
         await checkAxe(page, '404 page');

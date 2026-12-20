@@ -4,7 +4,7 @@
  * - every page is watched for Content-Security-Policy violations (a securitypolicyviolation
  *   listener added before any page script) and for console errors and uncaught exceptions;
  *   each test ends with none, apart from the HTTP errors it expects (e.g. a refused sign-in);
- * - helpers for signing in, axe checks, screenshots and the database.
+ * - helpers for signing in, axe checks, keyboard focus, screenshots and the database.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -83,6 +83,33 @@ async function checkAxe(page, name) {
     return results;
 }
 
+/** Whether the focused element shows a focus indicator (an outline or a box shadow). */
+async function focusVisible(page) {
+    return page.evaluate(() => {
+        const element = document.activeElement;
+        if (!element || element === document.body) {
+            return {ok: false, what: 'nothing focused'};
+        }
+        const style = window.getComputedStyle(element);
+        const outline = style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) >= 2;
+        const shadow = style.boxShadow && style.boxShadow !== 'none';
+        return {ok: outline || shadow, what: element.tagName + ' ' + (element.textContent || element.id).trim().slice(0, 40)};
+    });
+}
+
+/** Presses Tab until the focused element matches, checking the focus indicator at each stop. */
+async function tabTo(page, matches, max = 250) {
+    for (let i = 0; i < max; i++) {
+        await page.keyboard.press('Tab');
+        const focus = await focusVisible(page);
+        expect(focus.ok, 'visible focus on ' + focus.what).toBe(true);
+        if (await page.evaluate(matches)) {
+            return;
+        }
+    }
+    throw new Error('Tab never reached the element');
+}
+
 const SCREENSHOTS = process.env.CWC_E2E_SCREENSHOTS || path.join(__dirname, '..', 'test-results', 'screenshots');
 
 /** A full-page screenshot into CWC_E2E_SCREENSHOTS; also checks for horizontal overflow. */
@@ -110,4 +137,4 @@ function sql(statement, ...values) {
     return result.stdout.trim();
 }
 
-module.exports = {test, expect, state, signIn, signOut, checkAxe, screenshot, sql, SCREENSHOTS};
+module.exports = {test, expect, state, signIn, signOut, checkAxe, focusVisible, tabTo, screenshot, sql, SCREENSHOTS};

@@ -96,7 +96,7 @@ export function reportHref(kind, number) {
 export function reportFields(kind, report) {
     const common = [
         {label: 'Reported', value: dateTime(report.reportedAt)},
-        {label: 'Reporter', value: String(report.reporter)},
+        {label: 'Reporter', value: String(report.reporter), username: true},
         {label: 'Location', value: position(report.latitude, report.longitude)}
     ];
     if (kind === 'purity') {
@@ -112,12 +112,43 @@ export function reportFields(kind, report) {
     ]);
 }
 
+/**
+ * A username, isolated from the text around it (<bdi>): a name with right-to-left letters or
+ * direction characters cannot reorder the rest of the line.
+ */
+export function username(name) {
+    return el('bdi', {className: 'username', text: String(name)});
+}
+
+/**
+ * @returns {string} the text with invisible characters (format and control characters, e.g.
+ *          text-direction controls and zero-width spaces) spelled out as <U+202E>, as the
+ *          desktop app's admin tables show them (controller.Tables.revealInvisible)
+ */
+export function revealInvisible(text) {
+    let shown = '';
+    for (const ch of String(text)) {
+        shown += /[\p{Cf}\p{Cc}]/u.test(ch)
+            ? '<U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') + '>'
+            : ch;
+    }
+    return shown;
+}
+
 /** The fields of a report as a description list. */
 export function fieldList(fields, className = 'fields') {
     const list = el('dl', {className});
     fields.forEach((field) => {
         list.appendChild(el('dt', {text: field.label}));
-        list.appendChild(el('dd', {}, field.condition ? badge(field.value) : document.createTextNode(field.value)));
+        let value;
+        if (field.condition) {
+            value = badge(field.value);
+        } else if (field.username) {
+            value = username(field.value);
+        } else {
+            value = document.createTextNode(field.value);
+        }
+        list.appendChild(el('dd', {}, value));
     });
     return list;
 }

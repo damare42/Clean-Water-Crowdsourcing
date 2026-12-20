@@ -11,6 +11,7 @@
  *   CWC_E2E_JAR                       the server jar (default: ../cwc-server/target/cwc-server-*.jar)
  *   CWC_E2E_PORT, CWC_E2E_TILES_PORT  ports of the server and the mock tiles (8095, 8096)
  *   CWC_E2E_SCREENSHOTS               where the screenshots go (default: test-results/screenshots)
+ *   CWC_E2E_CHROMIUM                  a Chromium binary to use instead of Playwright's own (optional)
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -77,6 +78,12 @@ module.exports = defineConfig({
     forbidOnly: !!process.env.CI,
     reporter: [['list'], ['html', {open: 'never'}]],
     globalSetup: require.resolve('./support/global-setup.js'),
+    // The reading tests count the seeded reports; the writing ones (filing, profile, admin
+    // actions) change the data, so they run afterwards.
+    projects: [
+        {name: 'reading', testIgnore: /writes[\\/]/},
+        {name: 'writing', testMatch: /writes[\\/].*\.spec\.js$/, dependencies: ['reading']}
+    ],
     metadata: {jar, baseURL, serverEnv},
     use: {
         baseURL,
@@ -84,7 +91,8 @@ module.exports = defineConfig({
         locale: 'en-US',
         timezoneId: 'America/New_York',
         trace: 'retain-on-failure',
-        screenshot: 'only-on-failure'
+        screenshot: 'only-on-failure',
+        launchOptions: process.env.CWC_E2E_CHROMIUM ? {executablePath: process.env.CWC_E2E_CHROMIUM} : {}
     },
     webServer: [
         {

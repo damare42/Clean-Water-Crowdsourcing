@@ -11,17 +11,17 @@
     <!-- Sent back in X-CSRF-TOKEN with every state-changing request (static/js/api.js). -->
     <meta name="csrf-token" th:content="${csrfToken}">
     <title th:text="${title} + ' - Clean Water Crowdsourcing'">Clean Water Crowdsourcing</title>
-    <link rel="icon" type="image/svg+xml" th:href="@{/assets/img/favicon.svg}">
-    <link th:if="${withMap}" rel="stylesheet" th:href="@{/assets/leaflet/leaflet.css}">
-    <link rel="stylesheet" th:href="@{/assets/css/app.css}">
-    <link th:if="${withMap}" rel="stylesheet" th:href="@{/assets/css/map.css}">
+    <link rel="icon" type="image/svg+xml" th:href="@{${assets + '/img/favicon.svg'}}">
+    <link th:if="${withMap}" rel="stylesheet" th:href="@{${assets + '/leaflet/leaflet.css'}}">
+    <link rel="stylesheet" th:href="@{${assets + '/css/app.css'}}">
+    <link th:if="${withMap}" rel="stylesheet" th:href="@{${assets + '/css/map.css'}}">
 </head>
 <body>
 <header th:fragment="header" class="site-header">
     <a class="skip-link" href="#main">Skip to main content</a>
     <div class="site-header-inner">
         <a class="brand" th:href="${account != null} ? @{/map} : @{/signin}">
-            <img th:src="@{/assets/img/favicon.svg}" alt="" width="28" height="28">
+            <img th:src="@{${assets + '/img/favicon.svg'}}" alt="" width="28" height="28">
             <span>Clean Water Crowdsourcing</span>
         </a>
         <nav th:if="${!nav.isEmpty()}" class="main-nav" aria-label="Main">
@@ -33,10 +33,10 @@
             </ul>
         </nav>
         <div th:if="${account != null}" class="account">
-            <span class="account-name">
-                <span class="visually-hidden">Signed in as </span><span th:text="${account.id}">alice</span>
+            <a class="account-name" th:href="@{/profile}" th:attr="aria-current=${current == 'profile'} ? 'page' : null">
+                <span class="visually-hidden">Your profile: signed in as </span><bdi th:text="${account.id}">alice</bdi>
                 <span class="account-type" th:text="${account.type}">User</span>
-            </span>
+            </a>
             <button type="button" class="btn btn-quiet" id="sign-out">Sign out</button>
         </div>
     </div>

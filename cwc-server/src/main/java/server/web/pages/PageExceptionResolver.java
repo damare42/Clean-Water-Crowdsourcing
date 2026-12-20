@@ -25,10 +25,25 @@ final class PageExceptionResolver implements HandlerExceptionResolver, Ordered {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(PageExceptionResolver.class);
 
-    /** Thrown by a page for an unknown report number. */
+    private final WebAssets assets;
+
+    PageExceptionResolver(WebAssets assets) {
+        this.assets = assets;
+    }
+
+    /** The 404 page's message for an unknown page. */
+    static final String MSG_NO_PAGE = "There is no such page.";
+    /** The 404 page's message for a report number that names no report. */
+    static final String MSG_NO_REPORT = "There is no such report.";
+
+    /** Thrown by a page for an unknown page or report number. */
     static final class PageNotFoundException extends RuntimeException {
         PageNotFoundException() {
-            super("No such page", null, false, false);
+            this(MSG_NO_PAGE);
+        }
+
+        PageNotFoundException(String message) {
+            super(message, null, false, false);
         }
     }
 
@@ -43,16 +58,18 @@ final class PageExceptionResolver implements HandlerExceptionResolver, Ordered {
         if (ex instanceof PermissionDeniedException) {
             status = HttpStatus.FORBIDDEN;
             message = "Your account type may not see this page.";
-        } else if (ex instanceof PageNotFoundException || ex instanceof NoResourceFoundException
-                || ex instanceof NoHandlerFoundException) {
+        } else if (ex instanceof PageNotFoundException notFound) {
             status = HttpStatus.NOT_FOUND;
-            message = "There is no such page.";
+            message = notFound.getMessage();
+        } else if (ex instanceof NoResourceFoundException || ex instanceof NoHandlerFoundException) {
+            status = HttpStatus.NOT_FOUND;
+            message = MSG_NO_PAGE;
         } else {
             LOGGER.error("Unexpected error", ex);
             status = HttpStatus.INTERNAL_SERVER_ERROR;
             message = ErrorGuardFilter.MSG_UNEXPECTED + ".";
         }
-        Map<String, Object> model = PageModel.common(request, "");
+        Map<String, Object> model = PageModel.common(request, "", assets);
         model.put("status", status.value());
         model.put("heading", status.getReasonPhrase());
         model.put("message", message);

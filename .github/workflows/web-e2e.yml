@@ -3,15 +3,15 @@ name: Web client
 # Browser tests of the web client (web-e2e/, README "Web client"): the server jar against a
 # throwaway PostgreSQL 16 with production-like roles, a local mock tile server instead of a
 # tile provider, and Chromium driven by Playwright (role flows, CSP, CSRF, keyboard use,
-# axe-core, layouts at 375/768/1440 px). Runs only when the server, the web client or the
-# files it takes from the desktop app (Leaflet, the time-zone table) change.
+# axe-core, layouts at 375/768/1440 px). Runs only when the server, the core, the web client
+# or the desktop app's main sources change (the jar is built with -am, which compiles
+# cwc-desktop, and takes Leaflet and the time-zone table from it).
 on:
   push:
     paths:
       - 'cwc-server/**'
       - 'cwc-core/**'
-      - 'cwc-desktop/src/main/resources/web/leaflet/**'
-      - 'cwc-desktop/src/main/resources/geo/**'
+      - 'cwc-desktop/src/main/**'
       - 'web-e2e/**'
       - '**/pom.xml'
       - 'mvnw'
@@ -21,8 +21,7 @@ on:
     paths:
       - 'cwc-server/**'
       - 'cwc-core/**'
-      - 'cwc-desktop/src/main/resources/web/leaflet/**'
-      - 'cwc-desktop/src/main/resources/geo/**'
+      - 'cwc-desktop/src/main/**'
       - 'web-e2e/**'
       - '**/pom.xml'
       - 'mvnw'

@@ -3,7 +3,7 @@
  * Layout at phone, tablet and desktop widths: screenshots of every page (in
  * CWC_E2E_SCREENSHOTS) and no page wider than the window.
  */
-const {test, expect, state, signIn, screenshot} = require('../support/fixtures');
+const {test, expect, state, signIn, signOut, screenshot} = require('../support/fixtures');
 
 const SIZES = [[375, 812], [768, 1024], [1440, 900]];
 
@@ -50,7 +50,39 @@ for (const [width, height] of SIZES) {
             await expect(page.locator('.fields')).toBeVisible();
             await page.getByRole('link', {name: 'Purity history here'}).click();
             await expect(page.locator('#chart svg')).toBeVisible();
+            // The chart is drawn at the width it has: its labels are 12px on the screen at every width.
+            const labels = await page.locator('#chart .chart-label').evaluateAll((nodes) =>
+                nodes.map((node) => node.getBoundingClientRect().height));
+            expect(labels.length).toBeGreaterThan(3);
+            expect(Math.min(...labels), 'chart label height').toBeGreaterThanOrEqual(11);
             await screenshot(page, size + '-40-history');
+
+            await page.goto('/reports/source/new');
+            await expect(page.locator('#pick-map .leaflet-tile-loaded').first()).toBeVisible();
+            await screenshot(page, size + '-50-source-form');
+            await page.goto('/reports/purity/new?lat=33.749&lon=-84.388');
+            await expect(page.locator('#pick-map .cwc-pick-dot')).toBeAttached();
+            await page.getByRole('button', {name: 'File report'}).click();
+            await expect(page.locator('#overallCondition')).toBeFocused();
+            await screenshot(page, size + '-51-purity-form-errors');
+
+            await page.goto('/profile');
+            await expect(page.getByLabel('First name')).toHaveValue('Test');
+            await screenshot(page, size + '-60-profile');
+
+            await signOut(page);
+            await signIn(page, state().accounts.admin);
+            await page.goto('/admin/accounts');
+            await expect(page.locator('#account-list > li')).toHaveCount(50);
+            const row = page.locator('#account-list > li')
+                .filter({has: page.getByRole('heading', {name: state().accounts.locked.username, exact: true})});
+            await row.getByRole('button', {name: 'Delete'}).click();
+            await expect(row.getByRole('group')).toBeVisible();
+            await screenshot(page, size + '-70-admin-accounts-question');
+            await row.getByRole('button', {name: 'Cancel'}).click();
+            await page.goto('/admin/security-log');
+            await expect(page.locator('#log-table tbody tr')).toHaveCount(50);
+            await screenshot(page, size + '-71-security-log');
         });
     });
 }

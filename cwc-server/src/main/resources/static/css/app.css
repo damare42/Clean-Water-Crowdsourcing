@@ -204,7 +204,16 @@ a:hover {
 }
 
 .account-name {
+    padding: 6px 8px;
+    border-radius: var(--radius);
     color: var(--header-fg);
+    text-decoration: none;
+}
+
+.account-name:hover,
+.account-name[aria-current="page"] {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.12);
 }
 
 .account-type {
@@ -314,6 +323,17 @@ a:hover {
     color: #ffffff;
 }
 
+.btn-danger {
+    border-color: var(--danger-fg);
+    background: var(--surface);
+    color: var(--danger-fg);
+}
+
+.btn-danger:hover {
+    background: var(--danger-bg);
+    color: var(--danger-fg);
+}
+
 .btn-quiet {
     border-color: rgba(255, 255, 255, 0.3);
     background: transparent;
@@ -393,6 +413,70 @@ input:focus-visible, select:focus-visible {
     border-color: #ff8182;
     background: var(--danger-bg);
     color: var(--danger-fg);
+}
+
+.notice-success {
+    border-color: #4ac26b;
+    background: var(--success-bg);
+    color: #116329;
+}
+
+.notice:focus {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+}
+
+/* A field's own message (static/js/forms.js), and the field it is about. */
+.field-error {
+    margin: 0;
+    color: var(--danger-fg);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+input[aria-invalid="true"], select[aria-invalid="true"] {
+    border-color: var(--danger-fg);
+    box-shadow: 0 0 0 1px var(--danger-fg);
+}
+
+.fieldset {
+    margin: 0 0 16px;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+
+.fieldset legend {
+    margin-bottom: 4px;
+    padding: 0;
+    font-weight: 600;
+}
+
+.form-error:focus {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+}
+
+.actions-tight {
+    margin-top: 0;
+}
+
+.actions-top {
+    margin: 0 0 16px;
+}
+
+/* The location picker of the report forms. */
+.pick-map {
+    height: 280px;
+    margin: 8px 0 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+@media (min-width: 768px) {
+    .pick-map {
+        height: 340px;
+    }
 }
 
 /* -------------------------------------------------------- sign-in, register */
@@ -661,4 +745,100 @@ input:focus-visible, select:focus-visible {
     .main-nav a {
         padding: 4px 8px;
     }
+}
+
+/* The profile page. */
+.optional {
+    color: var(--text-muted);
+    font-weight: 400;
+}
+
+.below-card {
+    margin-top: 8px;
+}
+
+.page-profile section {
+    margin-top: 32px;
+}
+
+/* The administrators' pages. */
+.content-wide {
+    max-width: 1440px;
+}
+
+.admin-list {
+    display: grid;
+    gap: 12px;
+    margin: 0 0 16px;
+    padding: 0;
+    list-style: none;
+}
+
+.admin-item {
+    padding: 16px;
+}
+
+.admin-item-name {
+    margin: 0 0 4px;
+    font-size: 1.125rem;
+    overflow-wrap: anywhere;
+}
+
+.admin-badges {
+    margin: 0 0 8px;
+}
+
+.admin-actions {
+    margin-top: 12px;
+}
+
+.admin-actions .muted {
+    margin: 0;
+}
+
+.confirm {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid var(--danger-fg);
+    border-radius: var(--radius);
+    background: var(--danger-bg);
+}
+
+.confirm p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.confirm .actions {
+    margin-top: 8px;
+}
+
+.admin-item .form-error {
+    margin: 12px 0 0;
+}
+
+.table-scroll {
+    overflow-x: auto;
+    margin-bottom: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+}
+
+.table-scroll .data-table th, .table-scroll .data-table td {
+    vertical-align: top;
+}
+
+.data-table .numeric {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.data-table .nowrap {
+    white-space: nowrap;
+}
+
+.data-table .detail {
+    min-width: 16em;
+    overflow-wrap: anywhere;
 }

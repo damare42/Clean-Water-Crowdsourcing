@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<!--
+    The security log, for administrators (static/js/security-log.js): /api/v1/admin/security-log,
+    newest first, "Load older" for the next page.
+-->
+<head th:replace="~{layout :: head('Security log')}"></head>
+<body class="page-admin">
+<header th:replace="~{layout :: header}"></header>
+<main id="main" class="content content-wide" tabindex="-1">
+    <h1>Security log</h1>
+    <p class="lead">Sign-ins, registrations, refusals and administrators' actions, newest first. Invisible characters
+        in names and details are spelled out, e.g. &lt;U+202E&gt;.</p>
+    <p class="actions actions-top">
+        <button type="button" class="btn" id="refresh">Show the newest</button>
+    </p>
+    <p id="log-status" class="status-line" role="status">Loading the security log&hellip;</p>
+    <div class="table-scroll" role="region" aria-labelledby="log-caption" tabindex="0">
+        <table id="log-table" class="data-table" th:attr="data-labels=${eventLabels}">
+            <caption id="log-caption" class="visually-hidden">Security log events, newest first</caption>
+            <thead>
+            <tr>
+                <th scope="col">#</th>
+                <th scope="col">Time</th>
+                <th scope="col">Event</th>
+                <th scope="col">By</th>
+                <th scope="col">Account</th>
+                <th scope="col">Address</th>
+                <th scope="col">Detail</th>
+            </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+    <button type="button" class="btn" id="load-older" hidden>Load older</button>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script type="module" th:src="@{${assets + '/js/security-log.js'}}"></script>
+</body>
+</html>

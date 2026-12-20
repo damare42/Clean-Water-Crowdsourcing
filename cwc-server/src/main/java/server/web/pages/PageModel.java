@@ -31,14 +31,16 @@ final class PageModel {
     /**
      * @param request the page request
      * @param current the id of the navigation entry of this page, or ""
+     * @param assets   where the page's files are ({@code assets}: e.g. "/assets/0123456789abcdef")
      * @return the layout's attributes
      */
-    static Map<String, Object> common(HttpServletRequest request, String current) {
+    static Map<String, Object> common(HttpServletRequest request, String current, WebAssets assets) {
         CurrentSession session = session();
         Map<String, Object> model = new HashMap<>();
         model.put("account", session == null ? null : session.account());
         model.put("nav", NavItem.forAccount(session == null ? null : session.account()));
         model.put("current", current);
+        model.put("assets", assets.base());
         // Loading the deferred token creates it (and its cookie) if the browser has none yet.
         model.put("csrfToken", request.getAttribute(CsrfToken.class.getName()) instanceof CsrfToken token
                 ? token.getToken() : "");

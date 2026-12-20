@@ -8,11 +8,15 @@
     <p class="lead" th:text="${kind == 'source'}
         ? 'Water sources reported by users, oldest first.'
         : 'Water quality measured by workers, oldest first.'">Reports</p>
+    <p th:if="${canFile}" class="actions actions-top">
+        <a class="btn btn-primary" th:href="@{/reports/{kind}/new(kind=${kind})}"
+           th:text="${kind == 'source'} ? 'File a water source report' : 'File a water purity report'">File a report</a>
+    </p>
     <p id="list-status" class="status-line" role="status">Loading reports&hellip;</p>
     <ol id="report-list" class="report-list" th:attr="data-kind=${kind}"></ol>
     <button type="button" class="btn" id="load-more" hidden>Load more</button>
 </main>
 <footer th:replace="~{layout :: footer}"></footer>
-<script type="module" th:src="@{/assets/js/reports.js}"></script>
+<script type="module" th:src="@{${assets + '/js/reports.js'}}"></script>
 </body>
 </html>
