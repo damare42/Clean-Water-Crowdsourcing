@@ -1267,13 +1267,19 @@ password change, and the administration pages):
   Boot POM, `maven-failsafe-plugin`). setup-java's `cache: maven` keeps only
   `~/.m2/repository`, under a key the first finishing job saves, with no fallback, so the
   integration-test jobs started without failsafe and any pom change meant a cold start.
-  `ci.yml` and `web-e2e.yml` now use `actions/cache` per job (`~/.m2/repository` and
-  `~/.m2/wrapper`, without `edu/cwc`), keyed on the poms and the wrapper properties, with
-  restore keys; the two integration-test legs share one key, as they download the same
-  things. Every workflow sets `MAVEN_ARGS` so the resolver retries 429/503 6 times, after
-  10, 20 … 60 s (default 3 times, after 5, 10, 15 s; a `Retry-After` header wins). The
-  release keeps setup-java's cache. The Docker image build (`deploy-config.yml`) still
-  downloads inside `docker build` without these settings.
+  `ci.yml`, `web-e2e.yml` and `release.yml` now use `actions/cache` per job (`~/.m2/repository`
+  and `~/.m2/wrapper`), keyed on the poms and the wrapper properties, with restore keys; the
+  two integration-test legs share one key, as they download the same things. The project's
+  own artifacts (`edu/cwc`) are not cached because no workflow runs `install` (a `!` path
+  would not exclude them: actions/cache lists only the top directories and tar recurses).
+  A tag run can read only its own and the default branch's caches, so the release key
+  (`maven-<os>-release-<arch>-…`, as the two Mac runners need different JavaFX jars) falls
+  back to the CI build's cache on Linux; macOS and Windows start cold the first time.
+  Caches keep old versions after pom changes; changing the `maven-` prefix (e.g. to
+  `maven-v2-`) in every workflow starts them empty. Every workflow sets `MAVEN_ARGS` so the
+  resolver retries 429/503 6 times, after 10, 20 … 60 s (default 3 times, after 5, 10, 15 s;
+  a `Retry-After` header wins). The Docker image build (`deploy-config.yml`) still downloads
+  inside `docker build` without these settings.
 
 ## Appendix A — Alternatives considered (not chosen)
 
