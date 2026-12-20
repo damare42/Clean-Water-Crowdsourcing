@@ -234,7 +234,7 @@ test('a worker files a purity report with the keyboard only, at a water source i
 test.describe('with the browser sharing its position', () => {
     test.use({geolocation: {latitude: 33.7712, longitude: -84.3961}, permissions: ['geolocation']});
 
-    test('a manager files a source report at the device\'s location', async ({page}) => {
+    test('a manager files a source report at the device\'s location, then a purity report there', async ({page}) => {
         await signIn(page, state().accounts.manager);
         await page.goto('/reports/source/new');
         await page.getByRole('button', {name: 'Use my location'}).click();
@@ -245,6 +245,19 @@ test.describe('with the browser sharing its position', () => {
         await page.getByRole('button', {name: 'File report'}).click();
         await expect(page).toHaveURL(/\/reports\/source\/[0-9]+\?filed=1$/);
         await expect(page.locator('.fields')).toContainText('Creek');
+
+        // ... and measures the water there: a purity report at the same place.
+        await page.getByRole('link', {name: 'File a purity report here'}).click();
+        await expect(page.locator('#latitude')).toHaveValue('33.77120');
+        await expect(page.locator('#longitude')).toHaveValue('-84.39610');
+        await page.getByLabel('Overall condition').selectOption('Safe');
+        await page.getByLabel('Virus PPM').fill('0');
+        await page.getByLabel('Contaminant PPM').fill('.5');
+        await page.getByRole('button', {name: 'File report'}).click();
+        await expect(page).toHaveURL(/\/reports\/purity\/[0-9]+\?filed=1$/);
+        await expect(page.locator('#filed-notice')).toContainText('has been filed.');
+        await expect(page.locator('.fields')).toContainText('Safe');
+        await expect(page.locator('.fields')).toContainText(state().accounts.manager.username);
     });
 });
 

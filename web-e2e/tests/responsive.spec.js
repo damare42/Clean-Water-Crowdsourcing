@@ -50,6 +50,11 @@ for (const [width, height] of SIZES) {
             await expect(page.locator('.fields')).toBeVisible();
             await page.getByRole('link', {name: 'Purity history here'}).click();
             await expect(page.locator('#chart svg')).toBeVisible();
+            // The chart is drawn at the width it has: its labels are 12px on the screen at every width.
+            const labels = await page.locator('#chart .chart-label').evaluateAll((nodes) =>
+                nodes.map((node) => node.getBoundingClientRect().height));
+            expect(labels.length).toBeGreaterThan(3);
+            expect(Math.min(...labels), 'chart label height').toBeGreaterThanOrEqual(11);
             await screenshot(page, size + '-40-history');
 
             await page.goto('/reports/source/new');
