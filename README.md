@@ -147,8 +147,10 @@ default provider has changed its answer, switch the default to ipwho.is or ipinf
 ## Download and install
 
 Installers are on the [Releases](../../releases) page. Each one contains its own Java
-runtime, so nothing else needs to be installed. Version 1.0.x stores reports **on this
-computer only**. Sharing reports with other users comes with the shared server (Phase 4).
+runtime, so nothing else needs to be installed. The app stores reports **on this computer
+only** unless you connect it to a server (from version 1.1.0; see
+[Using a server](#using-a-server)). The installers contain the desktop app only: the server
+comes as source code with a container setup, see [Run your own server](#run-your-own-server).
 
 The installers are **not code-signed** yet, so the first start shows a warning from the
 operating system. Check the download against `SHA256SUMS` on the release page if you like:
@@ -277,15 +279,16 @@ that it opens its database. `tools/make-icons.py` regenerates the app icons in
 ## Server
 
 `cwc-server` is the shared server of Phase 4 (see [docs/PHASE4_PLAN.md](docs/PHASE4_PLAN.md)):
-a JSON API on Spring Boot 4.2 with PostgreSQL 16. So far (milestones P4.1–P4.6) it has
-accounts, registration, login, sessions and the security log, water source and purity
-reports, the purity history, administration (accounts and the security log), an import
-of desktop databases ([`import-sqlite`](#importing-a-desktop-database-server)), and the
-files to run it for others ([Run your own server](#run-your-own-server)). The desktop
-app can use it (see [Using a server](#using-a-server)), and so can a browser: the
-[web client](#web-client) (P4.7a: sign-in, registration, the map, the report lists and
-details, the purity history; submitting and editing follow in P4.7b). **Nothing is deployed**: you can run it on your own computer or your own server,
-and hosting is decided later.
+a JSON API on Spring Boot 4.2 with PostgreSQL 16. It has accounts, registration, login,
+sessions and the security log, water source and purity reports, the purity history,
+administration (accounts and the security log), an import of desktop databases
+([`import-sqlite`](#importing-a-desktop-database-server)), and the files to run it for
+others ([Run your own server](#run-your-own-server)). The desktop app can use it (see
+[Using a server](#using-a-server), from version 1.1.0), and so can a browser: the
+[web client](#web-client) (the map, the report lists and forms, the purity history, the
+profile and password, and the administrators' pages). The server is released as source
+code only (no program or container image is published). **Nothing is deployed**: you can
+run it on your own computer or your own server, and hosting is decided later.
 
 ### Using a server
 
@@ -1140,7 +1143,8 @@ can read (**Security Log** page, newest first):
 | Permission denied     | an account, or nobody, tries something its type does not allow      |
 
 A server also records **Password changed**, **Signed out everywhere** (an administrator ended
-an account's sessions), **Rate limited** and, later, **Imported**, and each event's client
+an account's sessions), **Rate limited** and **Imported** (see
+[Importing a desktop database](#importing-a-desktop-database-server)), and each event's client
 address (the **Address** column in server mode). The server keeps events for
 `cwc.security-log.retention-days` (default 365); see [Configuration](#configuration).
 
