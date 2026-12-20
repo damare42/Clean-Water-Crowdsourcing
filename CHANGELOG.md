@@ -109,6 +109,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   images and data (`img-src`, `connect-src`), never a wildcard.
 
 ### Fixed
+- An administrator unbanning their own account was refused with "You cannot ban your own
+  account"; it now says "You cannot unban your own account" (core, API and desktop).
 - A web page for a report number that does not exist answers 404 (it answered 200 and the page
   said there was no such report).
 - The purity history chart's labels are legible on a phone, with rounder tick values.

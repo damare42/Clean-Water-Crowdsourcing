@@ -1235,8 +1235,15 @@ password change, and the administration pages):
   `Tables` and the web client's `dom.js`) spell them out too, with U+2028 and U+2029 in stored
   data. This changes which usernames are valid in the desktop, the importer and for existing
   accounts, so it needs its own change and tests.
-- API wording: refusing a self-unban says "You cannot ban your own account"; it should say
-  unban.
+
+**Review follow-ups, done**
+- Self-unban wording (F1): refusing an administrator's unban of their own account said "You
+  cannot ban your own account". The core (`AccountService.MSG_CANNOT_UNBAN_SELF`, used by
+  `setBanned(…, false)`) and the API (`POST /api/v1/admin/accounts/{id}/unban`, 409) now say
+  "You cannot unban your own account". The other self-actions already had their own wording:
+  ban "You cannot ban your own account", delete "You cannot delete your own account", sign out
+  everywhere "You cannot sign out your own account everywhere; use Log out instead". The
+  OpenAPI document names no message texts, so it is unchanged.
 
 ## Appendix A — Alternatives considered (not chosen)
 

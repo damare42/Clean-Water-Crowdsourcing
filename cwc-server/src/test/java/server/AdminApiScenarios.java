@@ -235,7 +235,9 @@ abstract class AdminApiScenarios {
         Response ban = root.post(path(me, "ban"), null);
         assertEquals(409, ban.status());
         assertEquals(AccountService.MSG_CANNOT_BAN_SELF, ban.detail());
-        assertEquals(409, root.post(path(me, "unban"), null).status());
+        Response unban = root.post(path(me, "unban"), null);
+        assertEquals(409, unban.status());
+        assertEquals(AccountService.MSG_CANNOT_UNBAN_SELF, unban.detail());
         Response delete = root.send("DELETE", path(me, ""), null);
         assertEquals(409, delete.status());
         assertEquals(AccountService.MSG_CANNOT_DELETE_SELF, delete.detail());
