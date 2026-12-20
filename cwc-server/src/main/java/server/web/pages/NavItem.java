@@ -25,6 +25,10 @@ public record NavItem(String id, String href, String label) {
     public static final NavItem PURITY_REPORTS = new NavItem("purity", "/reports/purity", "Purity reports");
     /** The purity history chart. */
     public static final NavItem PURITY_HISTORY = new NavItem("history", "/history", "Purity history");
+    /** The accounts: ban, unban, delete, sign out everywhere (administrators). */
+    public static final NavItem ACCOUNTS = new NavItem("accounts", "/admin/accounts", "Accounts");
+    /** The security log (administrators). */
+    public static final NavItem SECURITY_LOG = new NavItem("security-log", "/admin/security-log", "Security log");
 
     /**
      * @param account the signed-in account, or null
@@ -44,6 +48,10 @@ public record NavItem(String id, String href, String label) {
         }
         if (account.hasPermission(Permission.VIEW_PURITY_HISTORY)) {
             items.add(PURITY_HISTORY);
+        }
+        if (account.hasPermission(Permission.MANAGE_USERS)) {
+            items.add(ACCOUNTS);
+            items.add(SECURITY_LOG);
         }
         return List.copyOf(items);
     }

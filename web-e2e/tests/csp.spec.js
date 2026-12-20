@@ -42,6 +42,15 @@ test('headers and markup of every page', async ({page}) => {
         expect(page2.headers()['content-security-policy'], url).toBe(POLICY);
         checkMarkup(url, await page2.text());
     }
+    await page.goto('/map');
+    await page.getByRole('button', {name: 'Sign out'}).click();
+    await expect(page).toHaveURL(/\/signin\?reason=logged_out$/);
+    await signIn(page, state().accounts.admin);
+    for (const url of ['/admin/accounts', '/admin/security-log']) {
+        const page2 = await page.goto(url);
+        expect(page2.headers()['content-security-policy'], url).toBe(POLICY);
+        checkMarkup(url, await page2.text());
+    }
     // The cookies: __Host- prefixed, HttpOnly, Secure; the session SameSite=Lax, the CSRF cookie Strict.
     const cookies = await page.context().cookies();
     const session = cookies.find((c) => c.name === '__Host-cwc_session');

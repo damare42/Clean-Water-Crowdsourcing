@@ -3,7 +3,7 @@
  * Layout at phone, tablet and desktop widths: screenshots of every page (in
  * CWC_E2E_SCREENSHOTS) and no page wider than the window.
  */
-const {test, expect, state, signIn, screenshot} = require('../support/fixtures');
+const {test, expect, state, signIn, signOut, screenshot} = require('../support/fixtures');
 
 const SIZES = [[375, 812], [768, 1024], [1440, 900]];
 
@@ -64,6 +64,20 @@ for (const [width, height] of SIZES) {
             await page.goto('/profile');
             await expect(page.getByLabel('First name')).toHaveValue('Test');
             await screenshot(page, size + '-60-profile');
+
+            await signOut(page);
+            await signIn(page, state().accounts.admin);
+            await page.goto('/admin/accounts');
+            await expect(page.locator('#account-list > li')).toHaveCount(50);
+            const row = page.locator('#account-list > li')
+                .filter({has: page.getByRole('heading', {name: state().accounts.locked.username, exact: true})});
+            await row.getByRole('button', {name: 'Delete'}).click();
+            await expect(row.getByRole('group')).toBeVisible();
+            await screenshot(page, size + '-70-admin-accounts-question');
+            await row.getByRole('button', {name: 'Cancel'}).click();
+            await page.goto('/admin/security-log');
+            await expect(page.locator('#log-table tbody tr')).toHaveCount(50);
+            await screenshot(page, size + '-71-security-log');
         });
     });
 }

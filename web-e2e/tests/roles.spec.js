@@ -11,7 +11,8 @@ const MATRIX = {
         filePurity: true},
     manager: {nav: ['Map', 'Water sources', 'Purity reports', 'Purity history'], purity: true, history: true,
         fileSource: true, filePurity: true},
-    admin: {nav: ['Map', 'Water sources'], purity: false, history: false, fileSource: false, filePurity: false}
+    admin: {nav: ['Map', 'Water sources', 'Accounts', 'Security log'], purity: false, history: false, fileSource: false,
+        filePurity: false, admin: true}
 };
 
 for (const [role, rights] of Object.entries(MATRIX)) {
@@ -107,7 +108,8 @@ test.describe('role matrix through the pages', () => {
     const PAGES = [['/map', () => true], ['/reports/source', () => true], ['/reports/source/1', () => true],
         ['/reports/source/new', (r) => r.fileSource], ['/reports/purity', (r) => r.purity],
         ['/reports/purity/1', (r) => r.purity], ['/reports/purity/new', (r) => r.filePurity],
-        ['/history', (r) => r.history]];
+        ['/history', (r) => r.history], ['/profile', () => true], ['/admin/accounts', (r) => r.admin === true],
+        ['/admin/security-log', (r) => r.admin === true]];
 
     for (const [role, rights] of Object.entries(MATRIX)) {
         test(role + ' sees exactly the pages of its permissions', async ({page}) => {

@@ -7,6 +7,7 @@ import model.Validation;
 import model.WaterPurityCondition;
 import model.WaterSourceCondition;
 import model.WaterSourceType;
+import model.security.SecurityEventType;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -15,12 +16,14 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import server.auth.CurrentSession;
 import server.auth.PasswordChangeService;
+import server.persistence.ServerEventType;
 import server.reports.DenialThrottle;
 import server.reports.ReportsService;
 import server.web.TileProvider;
 import server.web.WebPages;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -37,12 +40,20 @@ import java.util.Map;
 public class PageController {
 
     private static final String REPORT_NUMBER = "[1-9][0-9]{0,8}";
+    /** Labels of the server's own security log events (as the desktop app's model.client.LogEntry). */
+    private static final Map<String, String> SERVER_EVENT_LABELS = Map.of(
+            ServerEventType.PASSWORD_CHANGED.name(), "Password changed",
+            ServerEventType.SESSION_REVOKED.name(), "Signed out everywhere",
+            ServerEventType.RATE_LIMITED.name(), "Rate limited",
+            ServerEventType.IMPORTED.name(), "Imported");
 
     private final DenialThrottle access;
     private final ReportsService reports;
     private final TileProvider tiles;
     private final WebAssets assets;
     private final String tileAttribution;
+    /** The security log's event types and their labels (JSON), as the desktop app shows them. */
+    private final String eventLabels;
 
     public PageController(DenialThrottle access, ReportsService reports, TileProvider tiles, JsonMapper json,
                           WebAssets assets) {
@@ -51,6 +62,12 @@ public class PageController {
         this.assets = assets;
         this.tiles = tiles;
         this.tileAttribution = json.writeValueAsString(tiles.attribution());
+        Map<String, String> labels = new LinkedHashMap<>();
+        for (SecurityEventType type : SecurityEventType.values()) {
+            labels.put(type.name(), type.label());
+        }
+        labels.putAll(SERVER_EVENT_LABELS);
+        this.eventLabels = json.writeValueAsString(labels);
     }
 
     @GetMapping("/")
@@ -156,6 +173,26 @@ public class PageController {
     String history(HttpServletRequest request, Model model) {
         page(request, model, NavItem.PURITY_HISTORY, Permission.VIEW_PURITY_HISTORY);
         return "history";
+    }
+
+    /**
+     * The accounts (administrators, {@code MANAGE_USERS}): the API's {@code /api/v1/admin}
+     * list, ban, unban, delete and "sign out everywhere". There is no role change or unlock:
+     * the API has neither.
+     */
+    @GetMapping("/admin/accounts")
+    String adminAccounts(HttpServletRequest request, Model model) {
+        CurrentSession session = page(request, model, NavItem.ACCOUNTS, Permission.MANAGE_USERS);
+        model.addAttribute("selfId", session.accountId().toString());
+        return "admin-accounts";
+    }
+
+    /** The security log (administrators, {@code MANAGE_USERS}), newest first. */
+    @GetMapping("/admin/security-log")
+    String securityLog(HttpServletRequest request, Model model) {
+        page(request, model, NavItem.SECURITY_LOG, Permission.MANAGE_USERS);
+        model.addAttribute("eventLabels", eventLabels);
+        return "security-log";
     }
 
     /**

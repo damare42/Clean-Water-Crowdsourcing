@@ -48,7 +48,7 @@ class WebPagesTest {
     private static final String HTML = "text/html";
     private static final List<String> PAGES = List.of("/map", "/reports/source", "/reports/source/1",
             "/reports/source/new", "/reports/purity", "/reports/purity/1", "/reports/purity/new", "/history",
-            "/profile");
+            "/profile", "/admin/accounts", "/admin/security-log");
 
     @LocalServerPort
     int port;
@@ -178,8 +178,10 @@ class WebPagesTest {
                 "/profile"));
         allowed.put(AccountType.Worker, List.of("/map", "/reports/source", "/reports/source/1", "/reports/source/new",
                 "/reports/purity", "/reports/purity/1", "/reports/purity/new", "/profile"));
-        allowed.put(AccountType.Manager, PAGES);
-        allowed.put(AccountType.Admin, List.of("/map", "/reports/source", "/reports/source/1", "/profile"));
+        allowed.put(AccountType.Manager, List.of("/map", "/reports/source", "/reports/source/1", "/reports/source/new",
+                "/reports/purity", "/reports/purity/1", "/reports/purity/new", "/history", "/profile"));
+        allowed.put(AccountType.Admin, List.of("/map", "/reports/source", "/reports/source/1", "/profile",
+                "/admin/accounts", "/admin/security-log"));
 
         for (Map.Entry<AccountType, List<String>> entry : allowed.entrySet()) {
             AccountType type = entry.getKey();
@@ -201,6 +203,9 @@ class WebPagesTest {
             String map = page(web, "/map").body();
             assertEquals(entry.getValue().contains("/reports/purity"), map.contains("href=\"/reports/purity\""), type::name);
             assertEquals(entry.getValue().contains("/history"), map.contains("href=\"/history\""), type::name);
+            assertEquals(entry.getValue().contains("/admin/accounts"), map.contains("href=\"/admin/accounts\""), type::name);
+            assertEquals(entry.getValue().contains("/admin/security-log"), map.contains("href=\"/admin/security-log\""),
+                    type::name);
             // The username in the header is isolated from the text around it.
             assertTrue(map.contains("<bdi>" + type.name().toLowerCase() + "</bdi>"), type::name);
             // Signed in, the sign-in pages lead to the map.
@@ -427,6 +432,38 @@ class WebPagesTest {
         assertEquals(204, web.post("/api/v1/auth/password", password).status());
         assertEquals(200, page(web, "/profile").status());
         assertEquals(401, desktop.get("/api/v1/me").status());
+    }
+
+    @Test
+    void theAdminPagesKnowTheAdministratorAndTheEventLabelsAndTheirWritesNeedTheCsrfToken() {
+        ApiClient admin = signedIn("root", AccountType.Admin);
+        String selfId = admin.get("/api/v1/auth/me").json().path("id").asString();
+        String accountsPage = page(admin, "/admin/accounts").body();
+        assertTrue(accountsPage.contains("data-self=\"" + selfId + "\""), accountsPage);
+        assertTrue(accountsPage.contains("<a href=\"/admin/accounts\" aria-current=\"page\">Accounts</a>"), accountsPage);
+        String log = page(admin, "/admin/security-log").body();
+        // The labels as the desktop app shows them, as JSON in an attribute (escaped by Thymeleaf).
+        Matcher labels = Pattern.compile("data-labels=\"([^\"]*)\"").matcher(log);
+        assertTrue(labels.find(), log);
+        String json = labels.group(1).replace("&quot;", "\"");
+        for (String pair : List.of("\"LOGIN_FAILURE\":\"Login failed\"", "\"ACCOUNT_BANNED\":\"Account banned\"",
+                "\"SESSION_REVOKED\":\"Signed out everywhere\"", "\"PASSWORD_CHANGED\":\"Password changed\"")) {
+            assertTrue(json.contains(pair), pair + " in " + json);
+        }
+
+        ApiClient user = signedIn("dave", AccountType.User);
+        String daveId = user.get("/api/v1/auth/me").json().path("id").asString();
+        admin.forgetCsrf();
+        for (Response refused : List.of(admin.send("POST", "/api/v1/admin/accounts/" + daveId + "/ban", null),
+                admin.send("POST", "/api/v1/admin/accounts/" + daveId + "/sessions/revoke", null),
+                admin.send("DELETE", "/api/v1/admin/accounts/" + daveId, null))) {
+            assertEquals(403, refused.status(), refused::toString);
+            assertEquals("The CSRF token is missing or not valid", refused.detail());
+        }
+        assertEquals(200, user.get("/api/v1/auth/me").status(), "nothing happened to the account");
+        admin.fetchCsrf();
+        assertEquals(200, admin.send("POST", "/api/v1/admin/accounts/" + daveId + "/ban", null).status());
+        assertEquals(401, user.get("/api/v1/auth/me").status());
     }
 
     @Test
