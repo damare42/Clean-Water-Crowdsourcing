@@ -63,6 +63,8 @@ class CreateAdminCommandTest {
                 command.run(List.of("--id", "root", "--email", "root@example.org"), stdin("short\n")));
         assertEquals(CreateAdminCommand.EXIT_REFUSED,
                 command.run(List.of("--id", "root", "--email", "not-an-email"), stdin("TopSecret1\n")));
+        assertEquals(CreateAdminCommand.EXIT_REFUSED,
+                command.run(List.of("--id", "ro\u3164ot", "--email", "root@example.org"), stdin("TopSecret1\n")));
         assertFalse(accounts.existsByType(AccountType.Admin));
     }
 

@@ -29,6 +29,8 @@ public final class AccountService {
 
     /** Shown when an administrator tries to ban their own account. */
     public static final String MSG_CANNOT_BAN_SELF = "You cannot ban your own account";
+    /** Shown when an administrator tries to lift a ban on their own account. */
+    public static final String MSG_CANNOT_UNBAN_SELF = "You cannot unban your own account";
     /** Shown when an administrator tries to delete their own account. */
     public static final String MSG_CANNOT_DELETE_SELF = "You cannot delete your own account";
     /** Shown when the account to ban or delete does not exist (any more). */
@@ -102,7 +104,7 @@ public final class AccountService {
     public void setBanned(Account actor, String targetId, boolean banned) {
         access.require(actor, Permission.MANAGE_USERS);
         if (isSelf(actor, targetId)) {
-            throw new IllegalArgumentException(MSG_CANNOT_BAN_SELF);
+            throw new IllegalArgumentException(banned ? MSG_CANNOT_BAN_SELF : MSG_CANNOT_UNBAN_SELF);
         }
         String id = storedId(targetId);
         if (!accounts.setBanned(id, banned)) {

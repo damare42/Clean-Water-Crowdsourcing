@@ -150,7 +150,7 @@ public class AdminService {
      * @throws AdminRefusal NOT_FOUND, or CONFLICT for oneself or an account that is not banned
      */
     public StoredAccount unban(CurrentSession actor, UUID target) {
-        return act(actor, target, AccountService.MSG_CANNOT_BAN_SELF, (me, account) -> {
+        return act(actor, target, AccountService.MSG_CANNOT_UNBAN_SELF, (me, account) -> {
             if (!account.banned()) {
                 throw new AdminRefusal(AdminRefusal.Kind.CONFLICT, MSG_NOT_BANNED);
             }

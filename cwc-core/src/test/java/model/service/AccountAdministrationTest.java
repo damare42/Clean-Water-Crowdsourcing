@@ -79,10 +79,13 @@ class AccountAdministrationTest {
     }
 
     @Test
-    void adminCannotBanOrDeleteThemselves() {
+    void adminCannotBanUnbanOrDeleteThemselves() {
         IllegalArgumentException ban = assertThrows(IllegalArgumentException.class,
                 () -> service.setBanned(root, " root ", true));
         assertEquals(AccountService.MSG_CANNOT_BAN_SELF, ban.getMessage());
+        IllegalArgumentException unban = assertThrows(IllegalArgumentException.class,
+                () -> service.setBanned(root, "root", false));
+        assertEquals(AccountService.MSG_CANNOT_UNBAN_SELF, unban.getMessage());
         IllegalArgumentException delete = assertThrows(IllegalArgumentException.class,
                 () -> service.deleteAccount(root, "ROOT"));
         assertEquals(AccountService.MSG_CANNOT_DELETE_SELF, delete.getMessage());

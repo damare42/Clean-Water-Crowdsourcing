@@ -170,10 +170,22 @@ class AuthServiceTest {
                         pw("secret1"), pw("secret1"))).getMessage());
         assertTrue(accounts.findById(spoof).isEmpty(), "nothing stored");
         assertFalse(auth.isIdAvailable(spoof));
+        // Invisible letters and symbols too (the desktop's registration and create-admin use this service).
+        for (String blank : new String[] {"ha\u3164na", "br\u2800il", "va\uFE0Fr"}) {
+            assertEquals(Validation.MSG_INVISIBLE_ID, assertThrows(IllegalArgumentException.class,
+                    () -> register(blank, AccountType.User, "secret1")).getMessage());
+            assertFalse(auth.isIdAvailable(blank));
+        }
+        assertEquals(Validation.MSG_INVISIBLE_ID, assertThrows(IllegalArgumentException.class,
+                () -> auth.createFirstAdministrator("ad\u3164min", "Ada", "Admin", "a@example.com", "a@example.com",
+                        pw("secret1"), pw("secret1"))).getMessage());
 
         // An account stored before the rule keeps working.
         accounts.add(Account.create(AccountType.User, spoof, "Old", "Name", "o@example.com"), hasher.hash(pw("secret1")));
         assertEquals(spoof, auth.authenticate(spoof, pw("secret1")).getAccount().orElseThrow().getId());
+        String filler = "ha\u3164na";
+        accounts.add(Account.create(AccountType.User, filler, "Old", "Name", "h@example.com"), hasher.hash(pw("secret1")));
+        assertEquals(filler, auth.authenticate(filler, pw("secret1")).getAccount().orElseThrow().getId());
     }
 
     @Test

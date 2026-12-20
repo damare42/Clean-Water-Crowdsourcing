@@ -125,8 +125,9 @@ public final class Validation {
 
     /**
      * The stricter rule for a new account id: valid ({@link #isValidId}) and without
-     * invisible characters. Existing ids are only held to {@link #isValidId}, so accounts
-     * created before this rule can still be loaded and sign in.
+     * invisible characters ({@link #isInvisible(int)}). Existing ids are only held to
+     * {@link #isValidId}, so accounts created before this rule (or before it was widened)
+     * can still be loaded and sign in.
      *
      * @param id the account id (username) to check; surrounding whitespace is ignored
      * @return true if the id may be given to a new account
@@ -136,18 +137,47 @@ public final class Validation {
     }
 
     /**
-     * Format characters (Unicode category Cf: bidi controls such as U+202E, zero-width
-     * space, joiners, the byte order mark ...) and control characters can make one name look
-     * like another, so new usernames may not contain them.
+     * Characters that show nothing (or only a blank) and so can make one name look like
+     * another; new usernames may not contain them ({@link #isValidNewId}), and the
+     * administrators' tables spell them out (the desktop's {@code controller.Tables} and the
+     * web client's {@code dom.js}, which follow the same list):
+     * <ul>
+     *     <li>Unicode categories Cf (format: bidi controls such as U+202E, zero-width space
+     *     and joiners, the byte order mark, soft hyphen, tag characters ...), Cc (control),
+     *     Zl and Zp (U+2028 line and U+2029 paragraph separator);</li>
+     *     <li>the rest of Unicode's Default_Ignorable_Code_Point property (characters a font
+     *     need not draw), which is not Cf: U+034F combining grapheme joiner, the Hangul fillers
+     *     U+115F, U+1160, U+3164 and U+FFA0 (letters, so a name of them looks empty), the
+     *     Khmer inherent vowels U+17B4 and U+17B5, the Mongolian variation selectors
+     *     U+180B&ndash;U+180D and U+180F, the variation selectors U+FE00&ndash;U+FE0F and
+     *     U+E0100&ndash;U+E01EF, and the reserved U+2065, U+FFF0&ndash;U+FFF8 and the rest of
+     *     U+E0000&ndash;U+E0FFF (in case a later Unicode version gives them a meaning);</li>
+     *     <li>U+2800 braille pattern blank: a symbol that is drawn as an empty cell.</li>
+     * </ul>
+     * Whitespace (spaces of every width) is already refused in every id by {@link #isValidId}.
      *
+     * @param codePoint a Unicode code point
+     * @return true if it is one of the characters above
+     */
+    public static boolean isInvisible(int codePoint) {
+        int type = Character.getType(codePoint);
+        if (type == Character.FORMAT || type == Character.CONTROL || type == Character.LINE_SEPARATOR
+                || type == Character.PARAGRAPH_SEPARATOR) {
+            return true;
+        }
+        int c = codePoint;
+        return c == 0x034F || c == 0x115F || c == 0x1160 || c == 0x17B4 || c == 0x17B5
+                || (c >= 0x180B && c <= 0x180F) || (c >= 0x2060 && c <= 0x206F) || c == 0x2800 || c == 0x3164
+                || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFFA0 || (c >= 0xFFF0 && c <= 0xFFF8)
+                || (c >= 0xE0000 && c <= 0xE0FFF);
+    }
+
+    /**
      * @param text the text to check
-     * @return true if it contains a format or control character
+     * @return true if it contains a character that {@link #isInvisible(int)}
      */
     public static boolean hasInvisibleCharacters(String text) {
-        return text != null && text.codePoints().anyMatch(c -> {
-            int type = Character.getType(c);
-            return type == Character.FORMAT || type == Character.CONTROL;
-        });
+        return text != null && text.codePoints().anyMatch(Validation::isInvisible);
     }
 
     /**

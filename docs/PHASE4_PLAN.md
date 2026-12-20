@@ -1229,14 +1229,40 @@ password change, and the administration pages):
 - Moderation tools.
 - Keep the Temurin base images of `deploy/Dockerfile` patched: pin them by digest and let
   Dependabot (ecosystem `docker`) propose updates, as the Dockerfile's comments describe.
-- Usernames: also refuse invisible letters and symbols in new usernames (Hangul fillers
-  U+3164 and U+115F, U+2800, U+034F, variation selectors); `Validation.hasInvisibleCharacters`
-  accepts them today, so `ab` + U+3164 + `cd` can be registered. Make `revealInvisible` (desktop
-  `Tables` and the web client's `dom.js`) spell them out too, with U+2028 and U+2029 in stored
-  data. This changes which usernames are valid in the desktop, the importer and for existing
-  accounts, so it needs its own change and tests.
-- API wording: refusing a self-unban says "You cannot ban your own account"; it should say
-  unban.
+- A parity test for the invisible-character lists: compare the web client's `revealInvisible`
+  (`dom.js`, which follows the browser's Unicode data) with `Validation.isInvisible` (the
+  JDK's) over every code point, e.g. from a JSON list written by a core test, so a JDK or
+  Chromium upgrade cannot make them drift. Only the admin pages' display depends on it; the
+  server alone decides which usernames are accepted.
+
+**Review follow-ups, done**
+- Invisible letters and symbols in usernames (F2): `Validation.isInvisible(int)` is now the
+  one list, used by `isValidNewId` (new usernames) and by `revealInvisible` (desktop
+  `controller.Tables`; the web client's `dom.js` has the same list as a regular expression;
+  the import report's `ImportText.show` includes it). It holds Unicode categories Cf, Cc, Zl
+  and Zp; the rest of Unicode's Default_Ignorable_Code_Point (U+034F combining grapheme
+  joiner; the Hangul fillers U+115F, U+1160, U+3164, U+FFA0, which are letters; the Khmer
+  inherent vowels U+17B4–U+17B5; the Mongolian variation selectors U+180B–U+180D and U+180F;
+  the variation selectors U+FE00–U+FE0F and U+E0100–U+E01EF; the reserved U+2065,
+  U+FFF0–U+FFF8 and U+E0000–U+E0FFF); and U+2800 braille pattern blank, a symbol drawn as an
+  empty cell. Spaces are refused in every id already. Where the rule applies: registration
+  (desktop and API: 400 `MSG_INVISIBLE_ID`), `create-admin`, and `import-sqlite`, which
+  refuses such accounts and lists them in its report, as it did for format characters (a
+  reporter name without an account is rejected the same way). Existing accounts keep working:
+  login and loading still use `isValidId`, so a stored name with U+3164 signs in and edits its
+  profile (tests in the core, the API, hermetic and -Pit, and the importer). Checked by
+  comparing every code point: the Java and the JavaScript lists match exactly. Consequence: an
+  emoji written with the presentation selector U+FE0F (e.g. U+263A U+FE0F) can no longer be
+  part of a new username; the emoji alone still can. Other characters that some fonts draw
+  blank (e.g. U+1D159, U+16FE4) are not in the list: the rule follows Unicode's
+  Default_Ignorable_Code_Point plus U+2800, so it stays testable.
+- Self-unban wording (F1): refusing an administrator's unban of their own account said "You
+  cannot ban your own account". The core (`AccountService.MSG_CANNOT_UNBAN_SELF`, used by
+  `setBanned(…, false)`) and the API (`POST /api/v1/admin/accounts/{id}/unban`, 409) now say
+  "You cannot unban your own account". The other self-actions already had their own wording:
+  ban "You cannot ban your own account", delete "You cannot delete your own account", sign out
+  everywhere "You cannot sign out your own account everywhere; use Log out instead". The
+  OpenAPI document names no message texts, so it is unchanged.
 
 ## Appendix A — Alternatives considered (not chosen)
 

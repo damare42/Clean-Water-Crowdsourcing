@@ -544,6 +544,9 @@ class RemoteBackendContractTest {
         stub.on("POST", "admin/accounts/" + ROOT_ID + "/ban", "admin-ban-409-self");
         assertEquals(AccountService.MSG_CANNOT_BAN_SELF, assertThrows(IllegalArgumentException.class,
                 () -> backend.admin().setBanned(root, "root", true)).getMessage());
+        stub.on("POST", "admin/accounts/" + ROOT_ID + "/unban", "admin-unban-409-self");
+        assertEquals(AccountService.MSG_CANNOT_UNBAN_SELF, assertThrows(IllegalArgumentException.class,
+                () -> backend.admin().setBanned(root, "root", false)).getMessage());
         // Deleted by another administrator meanwhile: 404.
         stub.on("DELETE", "admin/accounts/" + CAROL_ID, "admin-delete-404");
         assertEquals(AccountService.MSG_NO_SUCH_ACCOUNT, assertThrows(IllegalArgumentException.class,

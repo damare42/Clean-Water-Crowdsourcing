@@ -147,6 +147,28 @@ abstract class AuthApiScenarios {
     }
 
     @Test
+    void usernamesWithInvisibleLettersAndSymbolsAreRefusedButOldOnesStillWork() {
+        // Hangul fillers, braille blank, grapheme joiner, variation selectors (also outside the BMP).
+        for (String name : List.of("ab\u3164cd", "\u115F\u1160bob", "ab\uFFA0", "ab\u2800cd", "a\u034Fb",
+                "ab\uFE0F", "ab\uDB40\uDD00", "ab\u180F")) {
+            Response r = desktop().post("/api/v1/auth/register", json("username", name, "accountType", "User",
+                    "firstName", "Alice", "lastName", "Smith", "email", "spoof@example.org", "password", PASSWORD));
+            assertEquals(400, r.status(), r::toString);
+            assertEquals(Validation.MSG_INVISIBLE_ID, r.detail());
+            assertTrue(accounts.findUuid(name).isEmpty(), "nothing stored");
+        }
+        // An account created before the rule was widened signs in and edits its profile as before.
+        String old = "ha\u3164na";
+        accounts.add(Account.create(AccountType.User, old, "Old", "Name", "old@example.org"),
+                hasher.hash(PASSWORD.toCharArray()));
+        ApiClient client = loggedInDesktop(old);
+        assertEquals(old, client.get("/api/v1/auth/me").json().path("username").asString());
+        Response profile = client.patch("/api/v1/me", json("lastName", "Newer"));
+        assertEquals(200, profile.status(), profile::toString);
+        assertEquals(old, profile.json().path("username").asString());
+    }
+
+    @Test
     void desktopRegisterLoginLogout() {
         ApiClient first = desktop();
         Response registered = registerDesktop(first, "Alice");

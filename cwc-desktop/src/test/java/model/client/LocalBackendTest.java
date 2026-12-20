@@ -89,6 +89,9 @@ class LocalBackendTest {
         assertEquals(AccountService.MSG_CANNOT_BAN_SELF,
                 assertThrows(IllegalArgumentException.class, () -> backend.admin().setBanned(root, "root", true))
                         .getMessage());
+        assertEquals(AccountService.MSG_CANNOT_UNBAN_SELF,
+                assertThrows(IllegalArgumentException.class, () -> backend.admin().setBanned(root, "root", false))
+                        .getMessage());
         assertThrows(PermissionDeniedException.class, () -> backend.admin().accounts(ulla, null));
         assertFalse(backend.admin().canSignOutEverywhere(), "no sessions to end on this computer");
         assertThrows(UnsupportedOperationException.class, () -> backend.admin().signOutEverywhere(root, "ulla"));
