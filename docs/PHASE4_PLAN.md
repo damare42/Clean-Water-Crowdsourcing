@@ -1229,6 +1229,11 @@ password change, and the administration pages):
 - Moderation tools.
 - Keep the Temurin base images of `deploy/Dockerfile` patched: pin them by digest and let
   Dependabot (ecosystem `docker`) propose updates, as the Dockerfile's comments describe.
+- A parity test for the invisible-character lists: compare the web client's `revealInvisible`
+  (`dom.js`, which follows the browser's Unicode data) with `Validation.isInvisible` (the
+  JDK's) over every code point, e.g. from a JSON list written by a core test, so a JDK or
+  Chromium upgrade cannot make them drift. Only the admin pages' display depends on it; the
+  server alone decides which usernames are accepted.
 
 **Review follow-ups, done**
 - Invisible letters and symbols in usernames (F2): `Validation.isInvisible(int)` is now the
@@ -1248,7 +1253,9 @@ password change, and the administration pages):
   profile (tests in the core, the API, hermetic and -Pit, and the importer). Checked by
   comparing every code point: the Java and the JavaScript lists match exactly. Consequence: an
   emoji written with the presentation selector U+FE0F (e.g. U+263A U+FE0F) can no longer be
-  part of a new username; the emoji alone still can.
+  part of a new username; the emoji alone still can. Other characters that some fonts draw
+  blank (e.g. U+1D159, U+16FE4) are not in the list: the rule follows Unicode's
+  Default_Ignorable_Code_Point plus U+2800, so it stays testable.
 - Self-unban wording (F1): refusing an administrator's unban of their own account said "You
   cannot ban your own account". The core (`AccountService.MSG_CANNOT_UNBAN_SELF`, used by
   `setBanned(…, false)`) and the API (`POST /api/v1/admin/accounts/{id}/unban`, 409) now say
