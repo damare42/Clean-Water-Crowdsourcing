@@ -11,6 +11,7 @@
 import './layout.js';
 import {api} from './api.js';
 import {badge, dateTime, el, fieldList, reportFields, reportHref, reportTitle, say, status} from './dom.js';
+import {baseMap} from './basemap.js';
 import {locate, timeZoneLocation} from './location.js';
 
 const PAGE_SIZE = 500;
@@ -25,16 +26,6 @@ const locateButton = document.getElementById('locate');
 const fitButton = document.getElementById('fit-all');
 
 const withPurity = mapNode.dataset.withPurity === 'true';
-const maxZoom = Number.parseInt(mapNode.dataset.tileMaxZoom ?? '19', 10) || 19;
-
-function attributionParts() {
-    try {
-        const parts = JSON.parse(mapNode.dataset.tileAttribution ?? '[]');
-        return Array.isArray(parts) ? parts : [];
-    } catch {
-        return [];
-    }
-}
 
 if (typeof L === 'undefined') {
     say(panelStatus, 'The map could not be loaded. The report lists still work.');
@@ -43,50 +34,8 @@ if (typeof L === 'undefined') {
 }
 
 function start() {
-    const map = L.map(mapNode, {
-        worldCopyJump: true,
-        minZoom: 2,
-        maxZoom,
-        attributionControl: false
-    }).setView([20, 0], 2);
-    const tiles = L.tileLayer(mapNode.dataset.tileUrl, {maxZoom}).addTo(map);
-
-    // The attribution, as text and links built with DOM APIs (Leaflet's own control sets HTML).
-    const attribution = L.control({position: 'bottomright'});
-    attribution.onAdd = () => {
-        const box = L.DomUtil.create('div', 'leaflet-control-attribution leaflet-control');
-        box.appendChild(el('a', {text: 'Leaflet', attrs: {href: 'https://leafletjs.com', rel: 'noopener'}}));
-        box.appendChild(document.createTextNode(' | '));
-        attributionParts().forEach((part) => {
-            const text = typeof part.text === 'string' ? part.text : '';
-            if (typeof part.href === 'string' && /^https?:\/\//.test(part.href)) {
-                box.appendChild(el('a', {text, attrs: {href: part.href, rel: 'noopener'}}));
-            } else {
-                box.appendChild(document.createTextNode(text));
-            }
-        });
-        return box;
-    };
-    attribution.addTo(map);
-
-    // Without the tile server no tile ever loads: say so instead of a silent grey map.
-    let tilesLoaded = 0;
-    let offlineShown = false;
-    const offline = L.control({position: 'bottomleft'});
-    offline.onAdd = () => el('div', {className: 'cwc-offline', text: 'Map tiles unavailable – the reports are still listed beside the map'});
-    tiles.on('tileload', () => {
-        tilesLoaded++;
-        if (offlineShown) {
-            offline.remove();
-            offlineShown = false;
-        }
-    });
-    tiles.on('tileerror', () => {
-        if (tilesLoaded === 0 && !offlineShown) {
-            offline.addTo(map);
-            offlineShown = true;
-        }
-    });
+    const {map, maxZoom} = baseMap(mapNode,
+        {offlineText: 'Map tiles unavailable – the reports are still listed beside the map'});
 
     const markerLayer = L.layerGroup().addTo(map);
     const userLayer = L.layerGroup().addTo(map);

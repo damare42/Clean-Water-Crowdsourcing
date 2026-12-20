@@ -51,6 +51,15 @@ for (const [width, height] of SIZES) {
             await page.getByRole('link', {name: 'Purity history here'}).click();
             await expect(page.locator('#chart svg')).toBeVisible();
             await screenshot(page, size + '-40-history');
+
+            await page.goto('/reports/source/new');
+            await expect(page.locator('#pick-map .leaflet-tile-loaded').first()).toBeVisible();
+            await screenshot(page, size + '-50-source-form');
+            await page.goto('/reports/purity/new?lat=33.749&lon=-84.388');
+            await expect(page.locator('#pick-map .cwc-pick-dot')).toBeAttached();
+            await page.getByRole('button', {name: 'File report'}).click();
+            await expect(page.locator('#overallCondition')).toBeFocused();
+            await screenshot(page, size + '-51-purity-form-errors');
         });
     });
 }

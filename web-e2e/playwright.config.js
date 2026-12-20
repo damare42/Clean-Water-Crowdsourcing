@@ -78,6 +78,12 @@ module.exports = defineConfig({
     forbidOnly: !!process.env.CI,
     reporter: [['list'], ['html', {open: 'never'}]],
     globalSetup: require.resolve('./support/global-setup.js'),
+    // The reading tests count the seeded reports; the writing ones (filing, profile, admin
+    // actions) change the data, so they run afterwards.
+    projects: [
+        {name: 'reading', testIgnore: /writes[\\/]/},
+        {name: 'writing', testMatch: /writes[\\/].*\.spec\.js$/, dependencies: ['reading']}
+    ],
     metadata: {jar, baseURL, serverEnv},
     use: {
         baseURL,

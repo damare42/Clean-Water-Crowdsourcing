@@ -18,6 +18,10 @@
             <a th:href="@{/reports/source}">All water source reports</a>
             <a th:if="${withPurity}" th:href="@{/reports/purity}">All purity reports</a>
         </p>
+        <p th:if="${canFileSource or canFilePurity}" class="panel-links">
+            <a th:if="${canFileSource}" th:href="@{/reports/source/new}">File a water source report</a>
+            <a th:if="${canFilePurity}" th:href="@{/reports/purity/new}">File a water purity report</a>
+        </p>
     </section>
     <div class="map-wrap">
         <!-- Map settings for static/js/map.js; the attribution is text and links (JSON), never HTML. -->

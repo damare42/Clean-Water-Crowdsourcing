@@ -11,14 +11,20 @@ const statusLine = document.getElementById('report-status');
 const kind = box.dataset.kind === 'purity' ? 'purity' : 'source';
 const number = Number.parseInt(box.dataset.number, 10);
 
+// Just filed: move the focus to the confirmation, so it is read out.
+document.getElementById('filed-notice')?.focus();
+
 (async () => {
     try {
         const report = await api('/api/v1/' + (kind === 'purity' ? 'purity-reports/' : 'source-reports/') + number);
         document.getElementById('report-fields').replaceWith(fieldList(reportFields(kind, report)));
-        const history = document.getElementById('history-here');
-        if (history) {
-            history.href = '/history?lat=' + encodeURIComponent(report.latitude.toFixed(5))
-                + '&lon=' + encodeURIComponent(report.longitude.toFixed(5));
+        const here = '?lat=' + encodeURIComponent(report.latitude.toFixed(5))
+            + '&lon=' + encodeURIComponent(report.longitude.toFixed(5));
+        for (const [id, path] of [['history-here', '/history'], ['file-purity-here', '/reports/purity/new']]) {
+            const link = document.getElementById(id);
+            if (link) {
+                link.href = path + here;
+            }
         }
         box.hidden = false;
         say(statusLine, '');

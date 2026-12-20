@@ -6,10 +6,12 @@
 const {test, expect, state, signIn, signOut} = require('../support/fixtures');
 
 const MATRIX = {
-    user: {nav: ['Map', 'Water sources'], purity: false, history: false},
-    worker: {nav: ['Map', 'Water sources', 'Purity reports'], purity: true, history: false},
-    manager: {nav: ['Map', 'Water sources', 'Purity reports', 'Purity history'], purity: true, history: true},
-    admin: {nav: ['Map', 'Water sources'], purity: false, history: false}
+    user: {nav: ['Map', 'Water sources'], purity: false, history: false, fileSource: true, filePurity: false},
+    worker: {nav: ['Map', 'Water sources', 'Purity reports'], purity: true, history: false, fileSource: true,
+        filePurity: true},
+    manager: {nav: ['Map', 'Water sources', 'Purity reports', 'Purity history'], purity: true, history: true,
+        fileSource: true, filePurity: true},
+    admin: {nav: ['Map', 'Water sources'], purity: false, history: false, fileSource: false, filePurity: false}
 };
 
 for (const [role, rights] of Object.entries(MATRIX)) {
@@ -32,6 +34,9 @@ for (const [role, rights] of Object.entries(MATRIX)) {
         await expect(page.locator('.cwc-purity-icon')).toHaveCount(rights.purity ? state().reports : 0);
         await expect(page.locator('.cwc-legend')).toContainText('Condition');
         await expect(page.locator('.leaflet-control-attribution')).toContainText('Example tiles');
+        // The forms this role may use are offered beside the map.
+        await expect(page.getByRole('link', {name: 'File a water source report'})).toHaveCount(rights.fileSource ? 1 : 0);
+        await expect(page.getByRole('link', {name: 'File a water purity report'})).toHaveCount(rights.filePurity ? 1 : 0);
 
         // Panel: the reports in view, newest first; "Show on map" opens the marker's popup.
         const cards = page.locator('#report-cards > li');
@@ -100,7 +105,9 @@ test.describe('role matrix through the pages', () => {
     test.use({expectedHttpErrors: [403]});
 
     const PAGES = [['/map', () => true], ['/reports/source', () => true], ['/reports/source/1', () => true],
-        ['/reports/purity', (r) => r.purity], ['/reports/purity/1', (r) => r.purity], ['/history', (r) => r.history]];
+        ['/reports/source/new', (r) => r.fileSource], ['/reports/purity', (r) => r.purity],
+        ['/reports/purity/1', (r) => r.purity], ['/reports/purity/new', (r) => r.filePurity],
+        ['/history', (r) => r.history]];
 
     for (const [role, rights] of Object.entries(MATRIX)) {
         test(role + ' sees exactly the pages of its permissions', async ({page}) => {

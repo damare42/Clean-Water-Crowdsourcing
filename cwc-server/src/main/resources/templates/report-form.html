@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<!--
+    Filing a water source or purity report (static/js/report-form.js). The fields' data-invalid
+    attributes hold the core's messages (model.Validation), shown next to the field when the
+    page or the API refuses it.
+-->
+<head th:replace="~{layout :: head(${heading})}"></head>
+<body class="page-report-form">
+<header th:replace="~{layout :: header}"></header>
+<main id="main" class="content" tabindex="-1">
+    <p class="breadcrumb"><a th:href="@{/reports/{kind}(kind=${kind})}"
+                             th:text="${kind == 'source'} ? 'Water source reports' : 'Water purity reports'">Reports</a></p>
+    <h1 th:text="${heading}">File a water source report</h1>
+    <p class="lead" th:text="${kind == 'source'}
+        ? 'Tell others where there is water and what it looks like. Your username and the time are added to the report.'
+        : 'Record the measured quality of water. Your username and the time are added to the report.'">Lead</p>
+    <form id="report-form" class="form card" method="post" novalidate th:attr="data-kind=${kind}">
+        <fieldset class="fieldset">
+            <legend>Location</legend>
+            <p id="location-help" class="help">Enter the coordinates, click the map, or use your location.</p>
+            <div id="pick-map" class="pick-map" role="region"
+                 aria-label="Map. Click or tap to set the location; the coordinate fields are the keyboard way."
+                 th:attr="data-tile-url=${tileUrl},data-tile-max-zoom=${tileMaxZoom},data-tile-attribution=${tileAttribution}"></div>
+            <div class="field-row">
+                <div class="field">
+                    <label for="latitude">Latitude</label>
+                    <input id="latitude" name="latitude" type="text" inputmode="decimal" autocomplete="off" required
+                           aria-describedby="latitude-help" th:attr="data-invalid=${messages.latitude}">
+                    <p id="latitude-help" class="help">-90 to 90, e.g. 33.749</p>
+                    <p id="latitude-error" class="field-error" hidden></p>
+                </div>
+                <div class="field">
+                    <label for="longitude">Longitude</label>
+                    <input id="longitude" name="longitude" type="text" inputmode="decimal" autocomplete="off" required
+                           aria-describedby="longitude-help" th:attr="data-invalid=${messages.longitude}">
+                    <p id="longitude-help" class="help">-180 to 180, e.g. -84.388</p>
+                    <p id="longitude-error" class="field-error" hidden></p>
+                </div>
+            </div>
+            <p class="actions actions-tight">
+                <button type="button" class="btn" id="locate">Use my location</button>
+            </p>
+            <p id="location-status" class="status-line" role="status"></p>
+        </fieldset>
+
+        <th:block th:if="${kind == 'source'}">
+            <div class="field-row">
+                <div class="field">
+                    <label for="waterType">Type of water</label>
+                    <select id="waterType" name="waterType" required th:attr="data-invalid=${messages.waterType}">
+                        <option value="">Choose&hellip;</option>
+                        <option th:each="value : ${waterTypes}" th:value="${value.name()}" th:text="${value}">Well</option>
+                    </select>
+                    <p id="waterType-error" class="field-error" hidden></p>
+                </div>
+                <div class="field">
+                    <label for="waterCondition">Condition</label>
+                    <select id="waterCondition" name="waterCondition" required
+                            th:attr="data-invalid=${messages.waterCondition}">
+                        <option value="">Choose&hellip;</option>
+                        <option th:each="value : ${conditions}" th:value="${value.name()}" th:text="${value}">Clear</option>
+                    </select>
+                    <p id="waterCondition-error" class="field-error" hidden></p>
+                </div>
+            </div>
+        </th:block>
+
+        <th:block th:if="${kind == 'purity'}">
+            <div class="field">
+                <label for="overallCondition">Overall condition</label>
+                <select id="overallCondition" name="overallCondition" required aria-describedby="overallCondition-help"
+                        th:attr="data-invalid=${messages.overallCondition}">
+                    <option value="">Choose&hellip;</option>
+                    <option th:each="value : ${conditions}" th:value="${value.name()}" th:text="${value}">Safe</option>
+                </select>
+                <p id="overallCondition-help" class="help">Safe to drink, drinkable after treatment, or unsafe.</p>
+                <p id="overallCondition-error" class="field-error" hidden></p>
+            </div>
+            <div class="field-row">
+                <div class="field">
+                    <label for="virusPpm">Virus PPM</label>
+                    <input id="virusPpm" name="virusPpm" type="text" inputmode="decimal" autocomplete="off" required
+                           aria-describedby="virusPpm-help" th:attr="data-invalid=${messages.virusPpm}">
+                    <p id="virusPpm-help" class="help">Parts per million, 0 to 1000000</p>
+                    <p id="virusPpm-error" class="field-error" hidden></p>
+                </div>
+                <div class="field">
+                    <label for="contaminantPpm">Contaminant PPM</label>
+                    <input id="contaminantPpm" name="contaminantPpm" type="text" inputmode="decimal" autocomplete="off"
+                           required aria-describedby="contaminantPpm-help"
+                           th:attr="data-invalid=${messages.contaminantPpm}">
+                    <p id="contaminantPpm-help" class="help">Parts per million, 0 to 1000000</p>
+                    <p id="contaminantPpm-error" class="field-error" hidden></p>
+                </div>
+            </div>
+        </th:block>
+
+        <p id="form-error" class="form-error" role="alert" tabindex="-1" hidden></p>
+        <p class="actions">
+            <button type="submit" class="btn btn-primary">File report</button>
+            <a class="btn" th:href="@{/reports/{kind}(kind=${kind})}">Cancel</a>
+        </p>
+    </form>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script th:src="@{${assets + '/leaflet/leaflet.js'}}"></script>
+<script type="module" th:src="@{${assets + '/js/report-form.js'}}"></script>
+</body>
+</html>

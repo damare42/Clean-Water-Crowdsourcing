@@ -3,6 +3,8 @@ package server.web;
 import model.Account;
 import model.AccountType;
 import model.service.AccountService;
+import model.Validation;
+import model.WaterSourceType;
 import model.service.AuthService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,7 +46,7 @@ class WebPagesTest {
     private static final String PASSWORD = "Secret123";
     private static final String HTML = "text/html";
     private static final List<String> PAGES = List.of("/map", "/reports/source", "/reports/source/1",
-            "/reports/purity", "/reports/purity/1", "/history");
+            "/reports/source/new", "/reports/purity", "/reports/purity/1", "/reports/purity/new", "/history");
 
     @LocalServerPort
     int port;
@@ -170,9 +172,9 @@ class WebPagesTest {
     @Test
     void everyPageFollowsThePermissionMatrix() {
         Map<AccountType, List<String>> allowed = new LinkedHashMap<>();
-        allowed.put(AccountType.User, List.of("/map", "/reports/source", "/reports/source/1"));
-        allowed.put(AccountType.Worker, List.of("/map", "/reports/source", "/reports/source/1",
-                "/reports/purity", "/reports/purity/1"));
+        allowed.put(AccountType.User, List.of("/map", "/reports/source", "/reports/source/1", "/reports/source/new"));
+        allowed.put(AccountType.Worker, List.of("/map", "/reports/source", "/reports/source/1", "/reports/source/new",
+                "/reports/purity", "/reports/purity/1", "/reports/purity/new"));
         allowed.put(AccountType.Manager, PAGES);
         allowed.put(AccountType.Admin, List.of("/map", "/reports/source", "/reports/source/1"));
 
@@ -328,6 +330,58 @@ class WebPagesTest {
         // The API and errors stay uncached.
         assertTrue(web.get("/api/v1/auth/me").header("Cache-Control").orElseThrow().contains("no-store"));
         assertTrue(page(web, "/nowhere").header("Cache-Control").orElseThrow().contains("no-store"));
+    }
+
+    @Test
+    void reportFormsCarryTheCoreRulesAndAreLinkedForThoseWhoMayFile() {
+        ApiClient worker = signedIn("filer", AccountType.Worker);
+        String source = page(worker, "/reports/source/new").body();
+        for (String message : List.of(Validation.MSG_INVALID_LATITUDE, Validation.MSG_INVALID_LONGITUDE,
+                Validation.MSG_TYPE_REQUIRED, Validation.MSG_CONDITION_REQUIRED)) {
+            assertTrue(source.contains("data-invalid=\"" + message + "\""), message);
+        }
+        for (WaterSourceType type : WaterSourceType.values()) {
+            assertTrue(source.contains("<option value=\"" + type.name() + "\">"), type::name);
+        }
+        assertTrue(source.contains("id=\"latitude-error\" class=\"field-error\" hidden"), "each field has its message");
+        assertTrue(source.contains("<label for=\"latitude\">"), "labelled fields");
+        String purity = page(worker, "/reports/purity/new").body();
+        for (String message : List.of(Validation.MSG_PURITY_CONDITION_REQUIRED, Validation.MSG_INVALID_VIRUS_PPM,
+                Validation.MSG_INVALID_CONTAMINANT_PPM)) {
+            assertTrue(purity.contains("data-invalid=\"" + message + "\""), message);
+        }
+
+        // The lists and the map link to the forms the account may use.
+        assertTrue(page(worker, "/reports/source").body().contains("href=\"/reports/source/new\""));
+        assertTrue(page(worker, "/reports/purity").body().contains("href=\"/reports/purity/new\""));
+        String workerMap = page(worker, "/map").body();
+        assertTrue(workerMap.contains("href=\"/reports/source/new\"") && workerMap.contains("href=\"/reports/purity/new\""));
+        ApiClient user = signedIn("filer2", AccountType.User);
+        String userMap = page(user, "/map").body();
+        assertTrue(userMap.contains("href=\"/reports/source/new\""));
+        assertFalse(userMap.contains("/reports/purity/new"));
+        ApiClient admin = signedIn("root", AccountType.Admin);
+        assertFalse(page(admin, "/reports/source").body().contains("/reports/source/new"));
+        assertFalse(page(admin, "/map").body().contains("/new\""));
+
+        // After filing, the report's page says so; only for filed=1, and as text.
+        assertTrue(page(worker, "/reports/source/1?filed=1").body()
+                .contains("Thank you. Water source report #1 has been filed."));
+        assertTrue(page(worker, "/reports/purity/1?filed=1").body()
+                .contains("Thank you. Water purity report #1 has been filed."));
+        assertFalse(page(worker, "/reports/source/1").body().contains("has been filed"));
+        assertFalse(page(worker, "/reports/source/1?filed=%3Cb%3E").body().contains("has been filed"));
+        assertEquals(404, page(worker, "/reports/source/2?filed=1").status());
+
+        // Filing needs the CSRF token like every browser write.
+        worker.forgetCsrf();
+        String report = json("latitude", 33.7, "longitude", -84.4, "waterType", "Lake", "waterCondition", "Clear");
+        Response refused = worker.post("/api/v1/source-reports", report);
+        assertEquals(403, refused.status(), refused::toString);
+        assertEquals("The CSRF token is missing or not valid", refused.detail());
+        worker.fetchCsrf();
+        assertEquals(201, worker.post("/api/v1/source-reports", report).status());
+        assertEquals(200, page(worker, "/reports/source/2?filed=1").status());
     }
 
     @Test

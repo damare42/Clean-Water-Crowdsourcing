@@ -3,6 +3,10 @@ package server.web.pages;
 import jakarta.servlet.http.HttpServletRequest;
 import model.AccountType;
 import model.Permission;
+import model.Validation;
+import model.WaterPurityCondition;
+import model.WaterSourceCondition;
+import model.WaterSourceType;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -16,9 +20,11 @@ import server.web.TileProvider;
 import server.web.WebPages;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.Map;
+
 /**
- * The web client's pages (P4.7a: read-only). Each page is a server-rendered shell: its
- * scripts (static/js) read the data from {@code /api/v1}, so the API's permission checks,
+ * The web client's pages. Each page is a server-rendered shell: its scripts (static/js) read
+ * and write the data through {@code /api/v1}, so the API's permission checks, validation,
  * paging and errors apply unchanged, and data only ever reaches the page as text.
  * <p>
  * A page the account type may not see answers 403 (and is recorded like an API denial,
@@ -74,38 +80,75 @@ public class PageController {
     @GetMapping("/map")
     String map(HttpServletRequest request, Model model) {
         CurrentSession session = page(request, model, NavItem.MAP, Permission.VIEW_SOURCE_REPORTS);
-        model.addAttribute("withMap", true);
         model.addAttribute("withPurity", session.account().hasPermission(Permission.VIEW_PURITY_REPORTS));
-        model.addAttribute("tileUrl", tiles.url());
-        model.addAttribute("tileMaxZoom", tiles.maxZoom());
-        model.addAttribute("tileAttribution", tileAttribution);
+        model.addAttribute("canFileSource", session.account().hasPermission(Permission.SUBMIT_SOURCE_REPORT));
+        model.addAttribute("canFilePurity", session.account().hasPermission(Permission.SUBMIT_PURITY_REPORT));
+        withTiles(model);
         return "map";
     }
 
     @GetMapping("/reports/source")
     String sourceReports(HttpServletRequest request, Model model) {
-        page(request, model, NavItem.SOURCE_REPORTS, Permission.VIEW_SOURCE_REPORTS);
+        CurrentSession session = page(request, model, NavItem.SOURCE_REPORTS, Permission.VIEW_SOURCE_REPORTS);
         model.addAttribute("kind", "source");
+        model.addAttribute("canFile", session.account().hasPermission(Permission.SUBMIT_SOURCE_REPORT));
         return "reports";
     }
 
+    /** Filing a water source report: Users, Workers and Managers ({@code SUBMIT_SOURCE_REPORT}). */
+    @GetMapping("/reports/source/new")
+    String newSourceReport(HttpServletRequest request, Model model) {
+        page(request, model, NavItem.SOURCE_REPORTS, Permission.SUBMIT_SOURCE_REPORT);
+        model.addAttribute("kind", "source");
+        model.addAttribute("heading", "File a water source report");
+        model.addAttribute("waterTypes", WaterSourceType.values());
+        model.addAttribute("conditions", WaterSourceCondition.values());
+        model.addAttribute("messages", Map.of(
+                "latitude", Validation.MSG_INVALID_LATITUDE,
+                "longitude", Validation.MSG_INVALID_LONGITUDE,
+                "waterType", Validation.MSG_TYPE_REQUIRED,
+                "waterCondition", Validation.MSG_CONDITION_REQUIRED));
+        withTiles(model);
+        return "report-form";
+    }
+
     @GetMapping("/reports/source/{number}")
-    String sourceReport(@PathVariable String number, HttpServletRequest request, Model model) {
+    String sourceReport(@PathVariable String number, @RequestParam(required = false) String filed,
+                        HttpServletRequest request, Model model) {
         CurrentSession session = page(request, model, NavItem.SOURCE_REPORTS, Permission.VIEW_SOURCE_REPORTS);
-        return report("source", number, session, model);
+        return report("source", number, "1".equals(filed), session, model);
     }
 
     @GetMapping("/reports/purity")
     String purityReports(HttpServletRequest request, Model model) {
-        page(request, model, NavItem.PURITY_REPORTS, Permission.VIEW_PURITY_REPORTS);
+        CurrentSession session = page(request, model, NavItem.PURITY_REPORTS, Permission.VIEW_PURITY_REPORTS);
         model.addAttribute("kind", "purity");
+        model.addAttribute("canFile", session.account().hasPermission(Permission.SUBMIT_PURITY_REPORT));
         return "reports";
     }
 
+    /** Filing a water purity report: Workers and Managers ({@code SUBMIT_PURITY_REPORT}). */
+    @GetMapping("/reports/purity/new")
+    String newPurityReport(HttpServletRequest request, Model model) {
+        page(request, model, NavItem.PURITY_REPORTS, Permission.SUBMIT_PURITY_REPORT);
+        model.addAttribute("kind", "purity");
+        model.addAttribute("heading", "File a water purity report");
+        model.addAttribute("conditions", WaterPurityCondition.values());
+        model.addAttribute("messages", Map.of(
+                "latitude", Validation.MSG_INVALID_LATITUDE,
+                "longitude", Validation.MSG_INVALID_LONGITUDE,
+                "overallCondition", Validation.MSG_PURITY_CONDITION_REQUIRED,
+                "virusPpm", Validation.MSG_INVALID_VIRUS_PPM,
+                "contaminantPpm", Validation.MSG_INVALID_CONTAMINANT_PPM));
+        withTiles(model);
+        return "report-form";
+    }
+
     @GetMapping("/reports/purity/{number}")
-    String purityReport(@PathVariable String number, HttpServletRequest request, Model model) {
+    String purityReport(@PathVariable String number, @RequestParam(required = false) String filed,
+                        HttpServletRequest request, Model model) {
         CurrentSession session = page(request, model, NavItem.PURITY_REPORTS, Permission.VIEW_PURITY_REPORTS);
-        return report("purity", number, session, model);
+        return report("purity", number, "1".equals(filed), session, model);
     }
 
     @GetMapping("/history")
@@ -130,8 +173,20 @@ public class PageController {
         return session;
     }
 
-    /** A report's page; 404 for a number that is malformed or names no report. */
-    private String report(String kind, String number, CurrentSession session, Model model) {
+    /** The map settings of a page with a map (Leaflet's files, the tile provider). */
+    private void withTiles(Model model) {
+        model.addAttribute("withMap", true);
+        model.addAttribute("tileUrl", tiles.url());
+        model.addAttribute("tileMaxZoom", tiles.maxZoom());
+        model.addAttribute("tileAttribution", tileAttribution);
+    }
+
+    /**
+     * A report's page; 404 for a number that is malformed or names no report.
+     *
+     * @param filed whether the page follows filing the report (it then says so)
+     */
+    private String report(String kind, String number, boolean filed, CurrentSession session, Model model) {
         if (!number.matches(REPORT_NUMBER)) {
             throw new PageExceptionResolver.PageNotFoundException();
         }
@@ -142,8 +197,10 @@ public class PageController {
             throw new PageExceptionResolver.PageNotFoundException(PageExceptionResolver.MSG_NO_REPORT);
         }
         model.addAttribute("kind", kind);
-        model.addAttribute("number", Integer.parseInt(number));
+        model.addAttribute("number", n);
+        model.addAttribute("filed", filed);
         model.addAttribute("withHistory", session.account().hasPermission(Permission.VIEW_PURITY_HISTORY));
+        model.addAttribute("canFilePurity", session.account().hasPermission(Permission.SUBMIT_PURITY_REPORT));
         return "report";
     }
 }
