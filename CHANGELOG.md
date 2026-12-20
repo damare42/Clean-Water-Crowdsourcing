@@ -12,9 +12,9 @@ The desktop app can now share reports through a Clean Water Crowdsourcing server
 sign-in page, **Reports are kept** offers **Connect to a server…** next to **This computer
 only**. Until you choose a server, the app works as before, with the same database file
 (`~/.cwc/cwc.db`), which this version reads and writes as 1.0.0 did (it also remembers there
-whether you last used a server; 1.0.0 ignores that). Reports kept on this
-computer can be moved to a server with the server's `import-sqlite` command. New usernames may
-no longer contain invisible characters; existing accounts are not affected.
+whether you last used a server; 1.0.0 ignores that). Reports kept on this computer can be moved
+to a server with the server's `import-sqlite` command. New usernames may no longer contain
+invisible characters; existing accounts are not affected.
 
 The server and its web client are new in this release. They come as source code, with a
 Dockerfile and a Docker Compose setup for running your own server (see "Run your own server"
@@ -25,14 +25,14 @@ below contain the desktop app only.
 ### Added
 - Desktop: server mode. Sign-in, registration, profile, reports, map and purity history work
   on the server's shared data; when the app is started from source, the server's address can
-  also be given with `-Dcwc.server.url=…`. The profile page gets a Password section (a change signs out your
-  other sessions). Administrators get the server's Accounts and Security log pages, with
-  "Load more" / "Load older", each event's client address and "Sign out everywhere". If the
-  server ends the session (it expired, the account was banned, the password was changed
-  elsewhere, …), the app returns to the sign-in page with the reason; if the server cannot be
-  reached, a banner offers Retry and you stay signed in; while the server imports a database,
-  filing a report may say that the server is busy and to try again shortly. The session token
-  is kept in memory only, never on disk.
+  also be given with `-Dcwc.server.url=…`. The profile page gets a Password section (a change
+  signs out your other sessions). Administrators get the server's Accounts and Security log
+  pages, with "Load more" / "Load older", each event's client address and "Sign out
+  everywhere". If the server ends the session (it expired, the account was banned, the password
+  was changed elsewhere, …), the app returns to the sign-in page with the reason; if the server
+  cannot be reached, a banner offers Retry and you stay signed in; while the server imports a
+  database, filing a report may say that the server is busy and to try again shortly. The
+  session token is kept in memory only, never on disk.
 - Server (`cwc-server`, Spring Boot 4.2 with PostgreSQL 16): a JSON API, described in
   `docs/api/openapi.json`, for registration, sign-in with the desktop app's lockout and
   messages, sessions (a cookie with a CSRF token for browsers, a Bearer token for the desktop
