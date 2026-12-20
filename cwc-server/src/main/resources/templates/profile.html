@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<!--
+    The signed-in account's profile and password (static/js/profile.js): GET /api/v1/auth/me,
+    PATCH /api/v1/me and POST /api/v1/auth/password. The fields' data-invalid attributes hold
+    the core's messages, shown next to the field when the page or the API refuses it.
+-->
+<head th:replace="~{layout :: head('Your profile')}"></head>
+<body class="page-profile">
+<header th:replace="~{layout :: header}"></header>
+<main id="main" class="content" tabindex="-1">
+    <h1>Your profile</h1>
+    <dl class="fields card">
+        <dt>Username</dt>
+        <dd><bdi class="username" th:text="${account.id}">alice</bdi></dd>
+        <dt>Account type</dt>
+        <dd th:text="${account.type}">User</dd>
+    </dl>
+    <p class="muted below-card">The username and the account type cannot be changed.</p>
+
+    <section aria-labelledby="details-heading">
+        <h2 id="details-heading">Your details</h2>
+        <p id="profile-status" class="status-line" role="status">Loading your details&hellip;</p>
+        <form id="profile-form" class="form card" method="post" novalidate hidden>
+            <div class="field-row">
+                <div class="field">
+                    <label for="firstName">First name</label>
+                    <input id="firstName" name="firstName" type="text" autocomplete="given-name" required
+                           maxlength="200" aria-describedby="firstName-help" th:attr="data-invalid=${messages.name}">
+                    <p id="firstName-help" class="help">Letters only.</p>
+                    <p id="firstName-error" class="field-error" hidden></p>
+                </div>
+                <div class="field">
+                    <label for="lastName">Last name</label>
+                    <input id="lastName" name="lastName" type="text" autocomplete="family-name" required
+                           maxlength="200" aria-describedby="lastName-help" th:attr="data-invalid=${messages.name}">
+                    <p id="lastName-help" class="help">Letters only.</p>
+                    <p id="lastName-error" class="field-error" hidden></p>
+                </div>
+            </div>
+            <div class="field">
+                <label for="email">Email</label>
+                <input id="email" name="email" type="email" autocomplete="email" required maxlength="200"
+                       th:attr="data-invalid=${messages.email}">
+                <p id="email-error" class="field-error" hidden></p>
+            </div>
+            <div class="field">
+                <label for="phone">Phone <span class="optional">(optional)</span></label>
+                <input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="200">
+                <p id="phone-error" class="field-error" hidden></p>
+            </div>
+            <div class="field">
+                <label for="address">Address <span class="optional">(optional)</span></label>
+                <input id="address" name="address" type="text" autocomplete="street-address" maxlength="200">
+                <p id="address-error" class="field-error" hidden></p>
+            </div>
+            <p id="profile-error" class="form-error" role="alert" tabindex="-1" hidden></p>
+            <p class="actions">
+                <button type="submit" class="btn btn-primary">Save details</button>
+            </p>
+        </form>
+    </section>
+
+    <section aria-labelledby="password-heading">
+        <h2 id="password-heading">Change your password</h2>
+        <p class="muted">Changing it signs you out everywhere else, e.g. in the desktop app or another browser.</p>
+        <form id="password-form" class="form card" method="post" novalidate>
+            <!-- For password managers: whose password this is. -->
+            <input type="text" name="username" autocomplete="username" th:value="${account.id}" readonly hidden>
+            <div class="field">
+                <label for="currentPassword">Current password</label>
+                <input id="currentPassword" name="currentPassword" type="password" autocomplete="current-password"
+                       required maxlength="200" th:attr="data-invalid=${messages.currentPassword}">
+                <p id="currentPassword-error" class="field-error" hidden></p>
+            </div>
+            <div class="field-row">
+                <div class="field">
+                    <label for="newPassword">New password</label>
+                    <input id="newPassword" name="newPassword" type="password" autocomplete="new-password" required
+                           maxlength="200" aria-describedby="newPassword-help"
+                           th:attr="data-invalid=${messages.newPassword}">
+                    <p id="newPassword-help" class="help">At least 6 characters, letters and digits only.</p>
+                    <p id="newPassword-error" class="field-error" hidden></p>
+                </div>
+                <div class="field">
+                    <label for="confirmPassword">Confirm new password</label>
+                    <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password"
+                           required maxlength="200" th:attr="data-invalid=${messages.confirmPassword}">
+                    <p id="confirmPassword-error" class="field-error" hidden></p>
+                </div>
+            </div>
+            <p id="password-error" class="form-error" role="alert" tabindex="-1" hidden></p>
+            <p id="password-status" class="notice notice-success" role="status" tabindex="-1" hidden></p>
+            <p class="actions">
+                <button type="submit" class="btn btn-primary">Change password</button>
+            </p>
+        </form>
+    </section>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script type="module" th:src="@{${assets + '/js/profile.js'}}"></script>
+</body>
+</html>

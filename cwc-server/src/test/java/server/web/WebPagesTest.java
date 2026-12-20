@@ -2,14 +2,15 @@ package server.web;
 
 import model.Account;
 import model.AccountType;
-import model.service.AccountService;
 import model.Validation;
 import model.WaterSourceType;
+import model.service.AccountService;
 import model.service.AuthService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import server.auth.PasswordChangeService;
 import server.support.ApiClient;
 import server.support.ApiClient.Response;
 import server.support.HermeticServerTest;
@@ -46,7 +47,8 @@ class WebPagesTest {
     private static final String PASSWORD = "Secret123";
     private static final String HTML = "text/html";
     private static final List<String> PAGES = List.of("/map", "/reports/source", "/reports/source/1",
-            "/reports/source/new", "/reports/purity", "/reports/purity/1", "/reports/purity/new", "/history");
+            "/reports/source/new", "/reports/purity", "/reports/purity/1", "/reports/purity/new", "/history",
+            "/profile");
 
     @LocalServerPort
     int port;
@@ -172,11 +174,12 @@ class WebPagesTest {
     @Test
     void everyPageFollowsThePermissionMatrix() {
         Map<AccountType, List<String>> allowed = new LinkedHashMap<>();
-        allowed.put(AccountType.User, List.of("/map", "/reports/source", "/reports/source/1", "/reports/source/new"));
+        allowed.put(AccountType.User, List.of("/map", "/reports/source", "/reports/source/1", "/reports/source/new",
+                "/profile"));
         allowed.put(AccountType.Worker, List.of("/map", "/reports/source", "/reports/source/1", "/reports/source/new",
-                "/reports/purity", "/reports/purity/1", "/reports/purity/new"));
+                "/reports/purity", "/reports/purity/1", "/reports/purity/new", "/profile"));
         allowed.put(AccountType.Manager, PAGES);
-        allowed.put(AccountType.Admin, List.of("/map", "/reports/source", "/reports/source/1"));
+        allowed.put(AccountType.Admin, List.of("/map", "/reports/source", "/reports/source/1", "/profile"));
 
         for (Map.Entry<AccountType, List<String>> entry : allowed.entrySet()) {
             AccountType type = entry.getKey();
@@ -382,6 +385,48 @@ class WebPagesTest {
         worker.fetchCsrf();
         assertEquals(201, worker.post("/api/v1/source-reports", report).status());
         assertEquals(200, page(worker, "/reports/source/2?filed=1").status());
+    }
+
+    @Test
+    void theProfilePageEditsWhatTheApiAllowsWithTheCoreMessagesAndTheCsrfToken() {
+        ApiClient web = signedIn("carol", AccountType.User);
+        String profile = page(web, "/profile").body();
+        for (String message : List.of(Validation.MSG_INVALID_NAME, Validation.MSG_INVALID_EMAIL,
+                PasswordChangeService.MSG_WRONG_CURRENT_PASSWORD, Validation.MSG_INVALID_PASSWORD,
+                Validation.MSG_PASSWORD_MISMATCH)) {
+            assertTrue(profile.contains("data-invalid=\"" + message + "\""), message);
+        }
+        for (String id : List.of("firstName", "lastName", "email", "phone", "address", "currentPassword",
+                "newPassword", "confirmPassword")) {
+            assertTrue(profile.contains("<label for=\"" + id + "\">"), id);
+            assertTrue(profile.contains("id=\"" + id + "-error\" class=\"field-error\" hidden"), id);
+        }
+        // Every page links to it from the username; on the profile page that link is current.
+        assertTrue(profile.contains("<a class=\"account-name\" href=\"/profile\" aria-current=\"page\">"), profile);
+        assertTrue(page(web, "/map").body().contains("<a class=\"account-name\" href=\"/profile\">"));
+
+        // Its writes need the CSRF token, like every browser write.
+        String details = json("firstName", "Carol", "lastName", "Jones", "email", "carol@example.org",
+                "phone", "555", "address", "1 Main St");
+        String password = json("currentPassword", PASSWORD, "newPassword", "Newer4567");
+        web.forgetCsrf();
+        for (Response refused : List.of(web.patch("/api/v1/me", details), web.post("/api/v1/auth/password", password))) {
+            assertEquals(403, refused.status(), refused::toString);
+            assertEquals("The CSRF token is missing or not valid", refused.detail());
+        }
+        web.fetchCsrf();
+        Response saved = web.patch("/api/v1/me", details);
+        assertEquals(200, saved.status(), saved::toString);
+        assertEquals("Jones", saved.json().path("lastName").asString());
+
+        // Changing the password keeps this session and ends the account's others.
+        ApiClient desktop = ApiClient.desktop(port, TestAddresses.next());
+        Response login = desktop.post("/api/v1/auth/login", json("username", "carol", "password", PASSWORD));
+        assertEquals(200, login.status(), login::toString);
+        desktop.useToken(login.json().path("token").asString());
+        assertEquals(204, web.post("/api/v1/auth/password", password).status());
+        assertEquals(200, page(web, "/profile").status());
+        assertEquals(401, desktop.get("/api/v1/me").status());
     }
 
     @Test

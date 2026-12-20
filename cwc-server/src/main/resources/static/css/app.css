@@ -204,7 +204,16 @@ a:hover {
 }
 
 .account-name {
+    padding: 6px 8px;
+    border-radius: var(--radius);
     color: var(--header-fg);
+    text-decoration: none;
+}
+
+.account-name:hover,
+.account-name[aria-current="page"] {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.12);
 }
 
 .account-type {
@@ -725,4 +734,18 @@ input[aria-invalid="true"], select[aria-invalid="true"] {
     .main-nav a {
         padding: 4px 8px;
     }
+}
+
+/* The profile page. */
+.optional {
+    color: var(--text-muted);
+    font-weight: 400;
+}
+
+.below-card {
+    margin-top: 8px;
+}
+
+.page-profile section {
+    margin-top: 32px;
 }

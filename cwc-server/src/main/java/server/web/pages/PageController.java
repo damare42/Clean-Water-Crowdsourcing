@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import server.auth.CurrentSession;
+import server.auth.PasswordChangeService;
 import server.reports.DenialThrottle;
 import server.reports.ReportsService;
 import server.web.TileProvider;
@@ -158,16 +159,38 @@ public class PageController {
     }
 
     /**
-     * Checks the permission and fills the layout's attributes.
-     *
-     * @return the signed-in session
+     * The signed-in account's profile and password: every account type (the API's
+     * {@code PATCH /api/v1/me} and {@code POST /api/v1/auth/password} need no permission).
      */
-    private CurrentSession page(HttpServletRequest request, Model model, NavItem item, Permission permission) {
+    @GetMapping("/profile")
+    String profile(HttpServletRequest request, Model model) {
+        signedIn();
+        model.addAllAttributes(PageModel.common(request, "profile", assets));
+        model.addAttribute("messages", Map.of(
+                "name", Validation.MSG_INVALID_NAME,
+                "email", Validation.MSG_INVALID_EMAIL,
+                "currentPassword", PasswordChangeService.MSG_WRONG_CURRENT_PASSWORD,
+                "newPassword", Validation.MSG_INVALID_PASSWORD,
+                "confirmPassword", Validation.MSG_PASSWORD_MISMATCH));
+        return "profile";
+    }
+
+    private static CurrentSession signedIn() {
         CurrentSession session = PageModel.session();
         if (session == null) {
             // Not reached: the security configuration only lets signed-in requests through.
             throw new IllegalStateException("A page needs a signed-in session");
         }
+        return session;
+    }
+
+    /**
+     * Checks the permission and fills the layout's attributes.
+     *
+     * @return the signed-in session
+     */
+    private CurrentSession page(HttpServletRequest request, Model model, NavItem item, Permission permission) {
+        CurrentSession session = signedIn();
         access.require(session, permission);
         model.addAllAttributes(PageModel.common(request, item.id(), assets));
         return session;

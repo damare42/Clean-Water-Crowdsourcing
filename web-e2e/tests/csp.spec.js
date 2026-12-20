@@ -37,7 +37,7 @@ test('headers and markup of every page', async ({page}) => {
 
     await signIn(page, state().accounts.manager);
     for (const url of ['/map', '/reports/source', '/reports/purity', '/reports/source/1', '/reports/purity/1', '/history',
-        '/reports/source/new', '/reports/purity/new', '/reports/source/1?filed=1']) {
+        '/reports/source/new', '/reports/purity/new', '/reports/source/1?filed=1', '/profile']) {
         const page2 = await page.goto(url);
         expect(page2.headers()['content-security-policy'], url).toBe(POLICY);
         checkMarkup(url, await page2.text());

@@ -60,6 +60,10 @@ for (const [width, height] of SIZES) {
             await page.getByRole('button', {name: 'File report'}).click();
             await expect(page.locator('#overallCondition')).toBeFocused();
             await screenshot(page, size + '-51-purity-form-errors');
+
+            await page.goto('/profile');
+            await expect(page.getByLabel('First name')).toHaveValue('Test');
+            await screenshot(page, size + '-60-profile');
         });
     });
 }

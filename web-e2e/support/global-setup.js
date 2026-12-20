@@ -41,7 +41,10 @@ module.exports = async (config) => {
         manager: {username: 'e2emanager', type: 'Manager', password: password()},
         banned: {username: 'e2ebanned', type: 'User', password: password()},
         locked: {username: 'e2elocked', type: 'User', password: password()},
-        expiring: {username: 'e2eexpiring', type: 'Worker', password: password()}
+        expiring: {username: 'e2eexpiring', type: 'Worker', password: password()},
+        // Changed by the writing tests (tests/writes): their own accounts.
+        profile: {username: 'e2eprofile', type: 'Worker', password: password()},
+        pwlock: {username: 'e2epwlock', type: 'User', password: password()}
     };
 
     const admin = spawnSync('java', ['-jar', jar, 'create-admin', '--id', accounts.admin.username,
