@@ -20,10 +20,22 @@
 
 name: cwc
 
+# Every service's logs: Docker's json-file driver, as by default, but at most 5 files of 10 MB
+# per container (about 50 MB), the oldest deleted first. Without limits the files grow until the
+# disk is full (Caddy writes one JSON line per request). Read them with "docker compose logs".
+# Docker applies logging options when it creates a container: after a change here, run
+# "docker compose up -d" so that the containers are created again.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   db:
     image: postgres:16
     restart: unless-stopped
+    logging: *logging
     environment:
       # The superuser is only used by the init script and for maintenance by hand.
       POSTGRES_USER: postgres
@@ -60,6 +72,7 @@ services:
     image: cwc-server:local
     command: ["migrate"]
     restart: "no"
+    logging: *logging
     environment:
       CWC_DB_URL: jdbc:postgresql://db:5432/${CWC_DB_NAME:-cwc}
       # Two roles (README, "Database roles"): the owner migrates and grants to CWC_DB_USER.
@@ -89,6 +102,7 @@ services:
     build: *server-build
     image: cwc-server:local
     restart: unless-stopped
+    logging: *logging
     environment:
       CWC_DB_URL: jdbc:postgresql://db:5432/${CWC_DB_NAME:-cwc}
       # The runtime role only. The migrate service has migrated; the server checks the schema
@@ -138,6 +152,7 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    logging: *logging
     environment:
       CWC_DOMAIN: ${CWC_DOMAIN:?Set CWC_DOMAIN in deploy/.env (see deploy/.env.example)}
       CWC_ACME_EMAIL: ${CWC_ACME_EMAIL:?Set CWC_ACME_EMAIL in deploy/.env (see deploy/.env.example)}
@@ -169,6 +184,7 @@ services:
   backup:
     profiles: ["backup"]
     image: postgres:16
+    logging: *logging
     entrypoint: ["bash", "/usr/local/bin/cwc-backup.sh"]
     environment:
       PGHOST: db

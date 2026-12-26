@@ -753,6 +753,17 @@ later does not change it in the database: change it there too
 **Updates.** `git pull`, then `docker compose up -d --build`: the migrate service applies the
 new migrations before the new server starts.
 
+**Logs.** Every container logs with Docker's `json-file` driver, limited to 5 files of 10 MB
+(about 50 MB per container; the oldest file is deleted first), set once in `compose.yaml`
+(`x-logging`). Read them with `docker compose logs <service>`, e.g. `docker compose logs -f
+server` to follow the server, or `docker compose logs --since 1h caddy`. Caddy's access log is
+one JSON line per request (time, client address, method, URI, status, duration, and the
+request headers such as User-Agent and Referer; Caddy logs the values of Cookie, Set-Cookie,
+Authorization and Proxy-Authorization only as "REDACTED", its default). A container's
+logs go when the container is removed, e.g. when `docker compose up -d --build` recreates it
+after an update. Docker applies logging options when it creates a container, so after changing
+the limits run `docker compose up -d`, which creates the containers again.
+
 **Importing a desktop database.** Mount the file read-only and run the command as your own
 user, so that the container can read it (the container's file system is read-only, `/tmp` is
 writable):
