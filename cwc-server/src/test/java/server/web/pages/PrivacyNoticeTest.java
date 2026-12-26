@@ -39,7 +39,8 @@ class PrivacyNoticeTest {
         assertEquals("https://example.org/contact?x=1", PrivacyNotice.contactLink("https://example.org/contact?x=1"));
         for (String notALink : List.of("Example Water Trust, 1 Main Street", "http://example.org/contact",
                 "javascript:alert(1)", "mailto:privacy@example.org", "<a href=\"https://example.org\">us</a>",
-                "privacy@example.org?subject=x", "https://user@example.org/", "https://localhost/")) {
+                "privacy@example.org?subject=x", "https://user@example.org/", "https://localhost/",
+                "privacy%0A@example.org", "a%0Abcc=x@example.org", "100%@example.org")) {
             assertNull(PrivacyNotice.contactLink(notALink), notALink);
         }
         PrivacyNotice markup = PrivacyNotice.of(settings("<script>alert(1)</script>", "<b>us</b>", ""));

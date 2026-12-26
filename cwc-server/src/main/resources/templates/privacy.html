@@ -61,7 +61,8 @@
             after <span th:text="${desktopAbsolute}">30 days</span>. Signing out deletes it, and sessions that
             have ended are deleted every night. When the server ends a session (for example after a password
             change or a ban), a hash of its token and the reason are kept for
-            <span th:text="${revocationsKept}">30 days</span>, so that the app can say why.</p>
+            <span th:text="${revocationsKept}">30 days</span> (then deleted in the nightly clean-up), so that
+            the app can say why.</p>
 
         <h3>Cookies</h3>
         <p>The site sets two cookies, both only to sign you in safely: <code th:text="${sessionCookie}">__Host-cwc_session</code>
@@ -76,14 +77,16 @@
             password changes, bans, unbans and deletions of accounts, signing an account out everywhere,
             refused actions, request limits that were reached, and imports of desktop databases. Each event
             has the time, the usernames involved, a short detail and the internet address it came from. Only
-            administrators can read the log. Events are deleted after
-            <span id="security-log-days" th:text="${securityLogDays}">365</span> days.</p>
+            administrators can read the log. Events are kept for
+            <span id="security-log-days" th:text="${securityLogDays}">365</span> days (then deleted in the
+            nightly clean-up).</p>
 
         <h3>Failed sign-ins and request limits</h3>
         <p>For the lockout after repeated wrong passwords, each failed sign-in is also kept with the typed
-            username and the time for <span id="login-failures" th:text="${loginFailuresKept}">1 day</span>.
-            The limits on requests per internet address are counted in the server's memory only and are
-            forgotten after a few hours at most.</p>
+            username and the time for <span id="login-failures" th:text="${loginFailuresKept}">1 day</span>
+            (then deleted in the nightly clean-up). The limits on requests per internet address (and, for
+            filing reports, per account) are counted in the server's memory only and are forgotten after a
+            few hours at most.</p>
 
         <h3>The web server's access log</h3>
         <p id="access-log" th:if="${!privacy.accessLog().isEmpty()}" th:text="${privacy.accessLog()}">Access log.</p>
@@ -115,7 +118,10 @@
         <p>The map's images come from <strong id="tile-host" th:text="${tileHost}">tiles.example.org</strong>.
             Your browser loads them directly from there, so that provider sees your internet address and which
             part of the map you look at. "Use my location" asks your browser for your position only when you
-            click it; the position stays in your browser unless you file a report at that place.</p>
+            click it. The map then shows that area, so your browser loads that area's images from the tile
+            provider, which can therefore learn your approximate position; the position itself is sent to
+            this site only if you file a report at that place. When there are no reports to show, the map
+            starts at the region of your device's time zone, which the tile provider can then see as well.</p>
     </section>
 
     <section aria-labelledby="delete-heading">

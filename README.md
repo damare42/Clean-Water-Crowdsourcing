@@ -647,7 +647,8 @@ running server's settings:
 - **The security log:** the events of [Security log](#security-log), each with the client
   address, kept for `CWC_SECURITY_LOG_RETENTION_DAYS`.
 - **Failed sign-ins** (for the lockout) are kept for a day; the request limits are counted in
-  memory only.
+  memory only. These, revoked sessions and old security log events are deleted by the nightly
+  housekeeping, so each can stay up to a day longer than its period.
 - **The server's own log** and the database's: sign-ins, registrations and failed sign-ins
   with the username (as typed), refused actions and filed reports with the username, the client
   address of requests that reached a rate limit, internal account ids of administrative actions
@@ -660,7 +661,8 @@ running server's settings:
   server's own log (`CWC_PRIVACY_SERVER_LOG`). `deploy/compose.yaml` sets the two log sentences
   to match its log limits (5 files of 10 MB per container).
 - **Map tiles:** the browser loads them from the host of `CWC_TILE_URL` (OpenStreetMap's
-  without it), which sees the visitor's address.
+  without it), which sees the visitor's address and, after "Use my location" (or when the map
+  starts at the time zone's region), the approximate position.
 - **Deleting an account** (by an administrator): the password hash, names, e-mail address,
   phone and address are removed and its sessions end; the username, account type, the creation
   and deletion times, the reports, the security log events (until they age out) and older

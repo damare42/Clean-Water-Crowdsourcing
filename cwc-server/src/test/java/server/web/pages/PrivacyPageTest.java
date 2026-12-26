@@ -64,6 +64,10 @@ class PrivacyPageTest {
         assertFalse(html.contains("has not stated how long this log is kept"), html);
         String text = html.replaceAll("\\s+", " ");
         assertTrue(text.contains("records sign-ins, registrations and failed sign-ins with the username"), text);
+        assertTrue(text.contains("<span id=\"security-log-days\">400</span> days (then deleted in the nightly clean-up)"),
+                text);
+        assertTrue(text.contains("<span id=\"login-failures\">1 day</span> (then deleted in the nightly clean-up)"), text);
+        assertTrue(text.contains("which can therefore learn your approximate position"), text);
         assertTrue(html.contains("<span id=\"security-log-days\">400</span> days"), html);
         assertTrue(html.contains("<span id=\"web-idle\">45 minutes</span>"), html);
         assertTrue(html.contains("<span id=\"web-absolute\">12 hours</span>"), html);
