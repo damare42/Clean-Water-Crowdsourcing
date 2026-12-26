@@ -20,6 +20,10 @@
 
 name: cwc
 
+# Images: pinned by tag and by the digest of their multi-platform index (Dependabot,
+# ecosystem "docker-compose", proposes updates; CI refuses an image without a digest).
+# cwc-server:local is the exception: it is built here from deploy/Dockerfile.
+
 # Every service's logs: Docker's json-file driver, as by default, but at most 5 files of 10 MB
 # per container (about 50 MB), the oldest deleted first. Without limits the files grow until the
 # disk is full (Caddy writes one JSON line per request). Read them with "docker compose logs".
@@ -33,7 +37,7 @@ x-logging: &logging
 
 services:
   db:
-    image: postgres:16
+    image: postgres:16.16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
     restart: unless-stopped
     logging: *logging
     environment:
@@ -150,7 +154,7 @@ services:
       - no-new-privileges:true
 
   caddy:
-    image: caddy:2
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     logging: *logging
     environment:
@@ -183,7 +187,7 @@ services:
   # writes deploy/backups/cwc-<database>-<UTC time>.dump and keeps the newest CWC_BACKUP_KEEP.
   backup:
     profiles: ["backup"]
-    image: postgres:16
+    image: postgres:16.16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
     logging: *logging
     entrypoint: ["bash", "/usr/local/bin/cwc-backup.sh"]
     environment:

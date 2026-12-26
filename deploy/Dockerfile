@@ -6,13 +6,14 @@
 #
 # Nothing is pushed anywhere; deploy/compose.yaml runs it with PostgreSQL and Caddy.
 #
-# Base images are pinned by tag. For reproducible production builds also pin them by digest,
-# e.g. "FROM eclipse-temurin:21.0.8_9-jre-noble@sha256:<digest>" (look the digest up with
-# "docker buildx imagetools inspect <image>"), and let a bot such as Dependabot (ecosystem
-# "docker") propose updates, which keep coming with JDK security releases.
+# Base images are pinned by tag and by the digest of their multi-platform index, so a rebuild
+# uses exactly the same images. Dependabot (.github/dependabot.yml, ecosystem "docker")
+# proposes new patch versions, tag and digest together, as pull requests that CI checks; CI
+# also refuses a FROM without a digest. Look a digest up with
+# "docker buildx imagetools inspect <image:tag>" (the "Digest:" line at the top).
 
 # Build stage: the project's Java release (17) with the Maven wrapper, which pins Maven.
-FROM eclipse-temurin:17.0.16_8-jdk-noble AS build
+FROM eclipse-temurin:17.0.21.1_2-jdk-noble@sha256:e1023fefc4dc08fe5d48911edd23a43534c131cd06565857761a6485c59066c4 AS build
 WORKDIR /src
 # The build files first, then the sources (.dockerignore at the repository root decides what
 # the build context holds).
@@ -28,7 +29,7 @@ RUN --mount=type=cache,target=/root/.m2 \
     && cp cwc-server/target/cwc-server-*.jar /cwc-server.jar
 
 # Run stage: a JRE only. The server is built for Java 17 and runs on 21.
-FROM eclipse-temurin:21.0.8_9-jre-noble
+FROM eclipse-temurin:21.0.13.1_2-jre-noble@sha256:24993b031606539deb2743c4623a63285995177fcabbf8f99378a241dddab5f7
 # A system user without a login shell or home directory owns nothing in the image; the jar is
 # read-only for it.
 RUN groupadd --system --gid 10001 cwc \

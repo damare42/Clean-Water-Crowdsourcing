@@ -1,0 +1,57 @@
+# Dependabot proposes dependency updates as pull requests, which CI checks like any other.
+# Minor and patch updates come grouped, one pull request per ecosystem and week; a major update
+# comes on its own. For the base images (docker, docker-compose) major updates are not proposed
+# at all: a new PostgreSQL major version needs a dump and restore of the data, and a new Java
+# or Caddy major version is a decision of its own. Updates of the base images reach a running
+# server only with a release (README, "Run your own server", "Updates").
+version: 2
+updates:
+  # deploy/Dockerfile: the two eclipse-temurin stages (tag and digest).
+  - package-ecosystem: "docker"
+    directory: "/deploy"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      base-images:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # deploy/compose.yaml: postgres (db, backup) and caddy (tag and digest).
+  - package-ecosystem: "docker-compose"
+    directory: "/deploy"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      compose-images:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # The workflows' actions, pinned by commit with the tag in a comment.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # The root pom.xml and the modules' poms (libraries, plugins, the Spring Boot BOM).
+  - package-ecosystem: "maven"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      maven:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
