@@ -89,12 +89,14 @@ jobs:
           test "$(jq -r '.services.server.read_only' config.json)" = true
 
       - name: Log limits on every service
-        # Every service, the backup one included, logs with json-file and a size limit
-        # (compose.yaml, x-logging). "backup" is in a profile, so only "--profile backup" lists
-        # it: the list of services must be all five.
+        # Every service logs with json-file and a size limit (compose.yaml, x-logging), also the
+        # ones in a profile ("backup"), which "config" lists only with their profile: so render
+        # with every profile that "config --profiles" names (portable; not --profile '*').
+        # The list of services is fixed here, so that a new one is noticed.
         run: |
-          docker compose --env-file .env.example --profile backup config --format json > config-all.json
-          test "$(jq -c '.services | keys' config-all.json)" = '["backup","caddy","db","migrate","server"]'
+          args=(); for p in $(docker compose --env-file .env.example config --profiles); do args+=(--profile "$p"); done
+          docker compose --env-file .env.example "${args[@]}" config --format json > config-all.json
+          jq -c '.services | map_values(.logging)' config-all.json
           missing="$(jq -r '.services | to_entries[]
             | select(.value.logging.driver != "json-file"
                      or (.value.logging.options["max-size"] // "") == ""
@@ -103,8 +105,13 @@ jobs:
           for service in $missing; do
             echo "::error::service $service has no json-file log limits (max-size and max-file)"
           done
+          services="$(jq -c '.services | keys' config-all.json)"
+          expected='["backup","caddy","db","migrate","server"]'
+          if [ "$services" != "$expected" ]; then
+            echo "::error::services are $services, expected $expected; update this list and give a new service logging: *logging"
+          fi
           test -z "$missing"
-          jq -c '.services | map_values(.logging)' config-all.json
+          test "$services" = "$expected"
 
       - name: Caddyfile
         run: |
@@ -145,6 +152,11 @@ jobs:
             exit 1
           fi
           test "$(docker compose --env-file .env.example exec -T server id -u)" = "10001"
+          # The engine applied compose.yaml's log limits to the running server.
+          server="$(docker compose --env-file .env.example ps -q server)"
+          logconfig="$(docker inspect -f '{{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}} {{index .HostConfig.LogConfig.Config "max-file"}}' "$server")"
+          echo "server log config: $logconfig"
+          test "$logconfig" = "json-file 10m 5"
           # The server's container holds no migration password, as a file or a variable.
           test "$(docker compose --env-file .env.example exec -T server ls /run/secrets)" = "CWC_DB_PASSWORD"
           if docker compose --env-file .env.example exec -T server env | grep -qE 'MIGRATION_(USER|PASSWORD)'; then

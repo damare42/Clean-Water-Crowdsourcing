@@ -757,7 +757,9 @@ new migrations before the new server starts.
 (about 50 MB per container; the oldest file is deleted first), set once in `compose.yaml`
 (`x-logging`). Read them with `docker compose logs <service>`, e.g. `docker compose logs -f
 server` to follow the server, or `docker compose logs --since 1h caddy`. Caddy's access log is
-one JSON line per request (time, client address, method, URI, status, duration). A container's
+one JSON line per request (time, client address, method, URI, status, duration, and the
+request headers such as User-Agent and Referer; Caddy logs the values of Cookie, Set-Cookie,
+Authorization and Proxy-Authorization only as "REDACTED", its default). A container's
 logs go when the container is removed, e.g. when `docker compose up -d --build` recreates it
 after an update. Docker applies logging options when it creates a container, so after changing
 the limits run `docker compose up -d`, which creates the containers again.
