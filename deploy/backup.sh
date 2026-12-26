@@ -16,7 +16,7 @@
 #   PGHOST=localhost PGDATABASE=cwc PGUSER=cwc_owner PGPASSFILE=~/.pgpass-cwc \
 #     CWC_BACKUP_DIR=/var/backups/cwc deploy/backup.sh
 # With Docker Compose: "docker compose run --rm backup" in deploy/ runs this script in a
-# postgres:16 container and writes to deploy/backups (README, "Backups").
+# container of the db service's PostgreSQL image and writes to deploy/backups (README, "Backups").
 #
 # Exit codes: 0 done, 1 the backup failed (nothing is rotated then), 2 wrong settings.
 set -euo pipefail
