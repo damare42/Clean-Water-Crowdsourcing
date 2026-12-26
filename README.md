@@ -771,7 +771,12 @@ digest together, as pull requests that CI builds and starts, and also a new dige
 tag when the image was rebuilt (e.g. for operating-system security fixes); major versions (a new
 PostgreSQL major needs a dump and restore) are not proposed. The Dockerfile's `# syntax=` line
 (BuildKit's Dockerfile frontend) is pinned by digest too, but Dependabot does not update it: its
-digest is refreshed by hand, at the same cadence.
+digest is refreshed by hand, at the same cadence. Dependabot also proposes updates of the Maven
+dependencies and the workflows' actions (there, a major version comes on its own). The host's
+automatic updates cover its operating system, not the containers: a fixed PostgreSQL, Caddy or
+Java reaches a running server **only through a release** and the update above. So there is a
+patch release soon after a merged base-image update that fixes a security issue, and otherwise
+at least one release a month while base-image updates are waiting.
 
 **PostgreSQL's Debian release.** The database image's tag names its Debian release
 (`16.x-trixie`), and Dependabot keeps it, because the database sorts text with the C library's
@@ -787,16 +792,19 @@ which also clears PostgreSQL's collation-version warning in its log:
 ```sh
 docker compose exec db psql -U postgres -d cwc -c 'REINDEX DATABASE cwc'
 docker compose exec db psql -U postgres -d cwc -c 'ALTER DATABASE cwc REFRESH COLLATION VERSION'
+docker compose exec db psql -U postgres -d postgres \
+  -c 'ALTER DATABASE postgres REFRESH COLLATION VERSION' \
+  -c 'ALTER DATABASE template1 REFRESH COLLATION VERSION'
 docker compose up -d
 ```
 
-(With another `CWC_DB_NAME`, use that name in both places. Both statements need the database's
-owner or the superuser; `REINDEX DATABASE` must run while connected to that database.) It also proposes updates of the Maven
-dependencies and the workflows' actions (there, a major version comes on its own). The host's automatic updates cover its operating system, not the
-containers: a fixed PostgreSQL, Caddy or Java reaches a running server **only through a
-release** and the update above. So there is a patch release soon after a merged base-image
-update that fixes a security issue, and otherwise at least one release a month while
-base-image updates are waiting.
+(With another `CWC_DB_NAME`, use that name in the first two commands. The statements need the
+database's owner or the superuser; `REINDEX DATABASE` must run while connected to that
+database. The third command records the new version for the two built-in databases, which
+would otherwise warn on every connection; `template1` is what new databases are copied from.)
+If `REINDEX` reports a duplicate key (e.g. "could not create unique index"), do not start the
+server: go back to the old tag and digest, or restore the backup, and resolve the duplicate
+first.
 
 **Logs.** Every container logs with Docker's `json-file` driver, limited to 5 files of 10 MB
 (about 50 MB per container; the oldest file is deleted first), set once in `compose.yaml`
