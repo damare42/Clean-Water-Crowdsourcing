@@ -643,7 +643,8 @@ running server's settings:
   and the reasons for revoked sessions are kept for `cwc.sessions.desktop-absolute`.
 - **Cookies:** only the session cookie and the CSRF token's (`__Host-cwc_session`,
   `__Host-cwc_csrf`), both needed to sign in; no tracking or analytics cookies, and the pages
-  keep nothing in the browser's storage.
+  keep nothing in the browser's storage (`BrowserStorageTest` checks every served script,
+  Leaflet included).
 - **The security log:** the events of [Security log](#security-log), each with the client
   address, kept for `CWC_SECURITY_LOG_RETENTION_DAYS`.
 - **Failed sign-ins** (for the lockout) are kept for a day; the request limits are counted in
