@@ -37,7 +37,12 @@ x-logging: &logging
 
 services:
   db:
-    image: postgres:16.16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
+    # The Debian release is part of the tag (-trixie) on purpose: the database sorts text with
+    # glibc's collation, and a newer Debian brings a newer glibc, which can leave the text
+    # indexes (e.g. the unique username index) out of order. Dependabot keeps the suffix; a
+    # move to another Debian release is a step of its own (README, "Base images and their
+    # updates"). The backup service uses the same image.
+    image: postgres:16.16-trixie@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
     restart: unless-stopped
     logging: *logging
     environment:
@@ -187,7 +192,7 @@ services:
   # writes deploy/backups/cwc-<database>-<UTC time>.dump and keeps the newest CWC_BACKUP_KEEP.
   backup:
     profiles: ["backup"]
-    image: postgres:16.16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
+    image: postgres:16.16-trixie@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
     logging: *logging
     entrypoint: ["bash", "/usr/local/bin/cwc-backup.sh"]
     environment:

@@ -146,6 +146,13 @@ jobs:
           for entry in $unpinned_services; do
             echo "::error file=deploy/compose.yaml::service ${entry%%=*}: image ${entry#*=} has no @sha256: digest"
           done
+          # db and backup must run the same PostgreSQL image (pg_dump matches the server).
+          db_image="$(jq -r '.services.db.image' config-all.json)"
+          backup_image="$(jq -r '.services.backup.image' config-all.json)"
+          if [ "$db_image" != "$backup_image" ]; then
+            echo "::error file=deploy/compose.yaml::db ($db_image) and backup ($backup_image) must use the same image"
+            unpinned_services="$unpinned_services backup"
+          fi
           test -z "$unpinned"
           test -z "$unpinned_services"
 

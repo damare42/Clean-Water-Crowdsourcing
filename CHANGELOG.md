@@ -11,10 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `json-file` driver); before, they grew without limit. CI checks the limits on all five
   services.
 - `deploy/`: the base images are pinned by tag and digest: Temurin 17.0.21.1 JDK (build) and
-  21.0.13.1 JRE (run; before 17.0.16 and 21.0.8), PostgreSQL 16.16 and Caddy 2.11.9. CI
-  refuses an image without a digest, and Dependabot proposes minor and patch updates every
-  week, also for Maven and the workflows' actions. Server updates in the README now use release
-  tags; base-image fixes reach a server through a release (README, "Run your own server").
+  21.0.13.1 JRE (run; before 17.0.16 and 21.0.8), PostgreSQL 16.16 on Debian trixie (the Debian
+  release is fixed in the tag, as a newer glibc can change the text sort order) and Caddy
+  2.11.9. CI refuses an image without a digest, and Dependabot proposes minor and patch updates
+  every week, also for Maven and the workflows' actions. Server updates in the README now use
+  release tags; base-image fixes reach a server through a release (README, "Run your own
+  server").
 
 ## [1.1.0] - 2026-12-20
 

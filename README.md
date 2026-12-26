@@ -702,7 +702,7 @@ default passwords, and the database refuses to initialise without the password f
 
 | Service | What it does |
 |---|---|
-| `db` | PostgreSQL 16 (`postgres:16.x`, pinned by digest), data in the volume `db-data`. On the first start (empty volume) `postgres-init/10-roles.sh` creates the migration role, the runtime role and the database ([Database roles](#database-roles)). Reachable only from the server. |
+| `db` | PostgreSQL 16 on Debian trixie (`postgres:16.x-trixie`, pinned by digest), data in the volume `db-data`. On the first start (empty volume) `postgres-init/10-roles.sh` creates the migration role, the runtime role and the database ([Database roles](#database-roles)). Reachable only from the server. |
 | `migrate` | The server image with the command `migrate`: applies the migrations as the migration role, then exits. Runs on every `docker compose up`; the server starts only after it succeeded. |
 | `server` | The image from `deploy/Dockerfile` (Temurin 21 JRE, non-root user, read-only file system), as the runtime role with `CWC_DB_MIGRATIONS=external`: it never gets the migration role's password, and refuses to start while the schema is not up to date. No internet access. |
 | `caddy` | Caddy 2 (`caddy:2.x`, pinned by digest) with `deploy/Caddyfile`: the only service with published ports (80, 443). HTTPS for `CWC_DOMAIN`, HTTP redirected to HTTPS, `/actuator` not served to the internet. The server trusts `X-Forwarded-For` only from Caddy's fixed address. |
@@ -771,7 +771,27 @@ digest together, as pull requests that CI builds and starts, and also a new dige
 tag when the image was rebuilt (e.g. for operating-system security fixes); major versions (a new
 PostgreSQL major needs a dump and restore) are not proposed. The Dockerfile's `# syntax=` line
 (BuildKit's Dockerfile frontend) is pinned by digest too, but Dependabot does not update it: its
-digest is refreshed by hand, at the same cadence. It also proposes updates of the Maven
+digest is refreshed by hand, at the same cadence.
+
+**PostgreSQL's Debian release.** The database image's tag names its Debian release
+(`16.x-trixie`), and Dependabot keeps it, because the database sorts text with the C library's
+(glibc's) collation: a newer Debian brings a newer glibc, whose changed sort order can leave the
+text indexes (e.g. the unique username index) out of order, without an error. Moving to another
+Debian release (e.g. when `trixie` is no longer updated) is therefore a step of its own, in a
+quiet hour: take a backup first ([Backups](#backups)), stop the server
+(`docker compose stop caddy server`), change the tag and digest of `db` and `backup` in
+`compose.yaml` (CI checks that they are the same), start the database with
+`docker compose up -d db`, then rebuild the indexes and record the new collation version,
+which also clears PostgreSQL's collation-version warning in its log:
+
+```sh
+docker compose exec db psql -U postgres -d cwc -c 'REINDEX DATABASE cwc'
+docker compose exec db psql -U postgres -d cwc -c 'ALTER DATABASE cwc REFRESH COLLATION VERSION'
+docker compose up -d
+```
+
+(With another `CWC_DB_NAME`, use that name in both places. Both statements need the database's
+owner or the superuser; `REINDEX DATABASE` must run while connected to that database.) It also proposes updates of the Maven
 dependencies and the workflows' actions (there, a major version comes on its own). The host's automatic updates cover its operating system, not the
 containers: a fixed PostgreSQL, Caddy or Java reaches a running server **only through a
 release** and the update above. So there is a patch release soon after a merged base-image
