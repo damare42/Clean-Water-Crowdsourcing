@@ -33,7 +33,7 @@
         <!-- AtlantaFX is pinned to 2.0.1: it is the last release built for Java 17 (class
              file version 61) against JavaFX 20, so it runs on this project's Java 17 /
              JavaFX 21. 2.1.0 needs Java 21 (JavaFX 23) and 3.0.0 needs Java 25 (JavaFX 27). -->
-        <atlantafx.version>2.0.1</atlantafx.version>
+        <atlantafx.version>3.0.0</atlantafx.version>
         <!-- Ikonli icon fonts (Material Design 2 pack); the fonts are bundled in the jars,
              nothing is downloaded at run time. -->
         <ikonli.version>12.4.0</ikonli.version>
