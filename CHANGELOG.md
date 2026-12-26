@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Web client: a privacy notice at `/privacy`, readable without an account and linked from the
+  sign-in and registration pages and the footer. It says what the server keeps, why and for
+  how long, from its real settings (accounts, reports, sessions and cookies, the security log,
+  failed sign-ins, the map tile provider, account deletion), and what the operator states with
+  the new settings `CWC_OPERATOR_NAME`, `CWC_OPERATOR_CONTACT`, `CWC_PRIVACY_BACKUP_RETENTION`
+  and `CWC_PRIVACY_ACCESS_LOG` (plain text). The server warns at start-up while the operator
+  has not named themselves. With `CWC_PRIVACY_URL` (`https://` only) `/privacy` redirects to
+  the operator's own notice. `deploy/compose.yaml` passes the settings through and describes
+  Caddy's access log by default.
+- Desktop app: with a server, the sign-in and registration pages link to the server's privacy
+  notice (opened in the browser).
+
 ### Changed
 - `deploy/compose.yaml`: every service's logs are limited to 5 files of 10 MB (Docker's
   `json-file` driver); before, they grew without limit. CI checks the limits on all five

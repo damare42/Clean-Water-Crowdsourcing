@@ -128,6 +128,13 @@ services:
       CWC_TILE_ATTRIBUTION: ${CWC_TILE_ATTRIBUTION:-}
       CWC_TILE_MAX_ZOOM: ${CWC_TILE_MAX_ZOOM:-19}
       CWC_TILE_KEY: ${CWC_TILE_KEY:-}
+      # The privacy notice at /privacy (README, "Privacy (server)"): plain text. The access log
+      # sentence describes Caddy's log as limited above (x-logging); change it with the limits.
+      CWC_OPERATOR_NAME: ${CWC_OPERATOR_NAME:-}
+      CWC_OPERATOR_CONTACT: ${CWC_OPERATOR_CONTACT:-}
+      CWC_PRIVACY_BACKUP_RETENTION: ${CWC_PRIVACY_BACKUP_RETENTION:-}
+      CWC_PRIVACY_ACCESS_LOG: "${CWC_PRIVACY_ACCESS_LOG:-The web server (Caddy) logs each request with its time, your internet address, the address requested and your browser's User-Agent and other request headers, but not the values of cookies or passwords (they are written as REDACTED). It keeps at most 5 files of 10 MB and deletes the oldest first; all of them are deleted when the web server's container is replaced.}"
+      CWC_PRIVACY_URL: ${CWC_PRIVACY_URL:-}
       TZ: ${TZ:-UTC}
     secrets:
       # Read as a property (spring.config.import configtree): the file name is the variable name.
