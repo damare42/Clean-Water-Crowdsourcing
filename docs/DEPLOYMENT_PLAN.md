@@ -136,7 +136,8 @@ the operator decides whether it is enough for where they run it.
 7. Updates: back up, `git fetch --tags`, `git checkout vX.Y.Z`, `docker compose up -d --build`,
    the checks again; and how to go back (the older tag; restore if a migration ran). When:
    every release, which brings the base-image security fixes too (D2's cadence: soon after a
-   security fix, otherwise at least monthly while updates are waiting).
+   security fix, otherwise at least monthly while updates are waiting). The README's
+   "Updates" paragraph (today `git pull`) changes to the same tag-based steps.
 
 **Acceptance:** a reviewer can follow it from an empty VPS to a running site without the chat.
 
