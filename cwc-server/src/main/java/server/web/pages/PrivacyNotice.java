@@ -19,10 +19,11 @@ import java.util.regex.Pattern;
  * @param contactHref     the contact as a link ({@code https://...} or {@code mailto:...}), or null
  * @param backupRetention how long backups and their copies are kept, or ""
  * @param accessLog       what the web server in front of the site logs and for how long, or ""
+ * @param serverLog       how long the server's and the database's own logs are kept, or ""
  * @param redirect        the operator's own notice, which {@code /privacy} redirects to, or null
  */
 public record PrivacyNotice(String operatorName, String operatorContact, String contactHref, String backupRetention,
-                            String accessLog, String redirect) {
+                            String accessLog, String serverLog, String redirect) {
 
     /** The longest name or contact. */
     static final int MAX_SHORT = 200;
@@ -43,6 +44,7 @@ public record PrivacyNotice(String operatorName, String operatorContact, String 
         String contact = text("CWC_OPERATOR_CONTACT", privacy.getOperatorContact(), MAX_SHORT);
         String backups = text("CWC_PRIVACY_BACKUP_RETENTION", privacy.getBackupRetention(), MAX_SENTENCE);
         String accessLog = text("CWC_PRIVACY_ACCESS_LOG", privacy.getAccessLog(), MAX_SENTENCE);
+        String serverLog = text("CWC_PRIVACY_SERVER_LOG", privacy.getServerLog(), MAX_SENTENCE);
         String redirect = null;
         if (!privacy.getUrl().isEmpty()) {
             redirect = httpsUrl(privacy.getUrl());
@@ -51,7 +53,7 @@ public record PrivacyNotice(String operatorName, String operatorContact, String 
                         + "privacy notice, e.g. https://example.org/privacy (no user name or password in it)");
             }
         }
-        return new PrivacyNotice(name, contact, contactLink(contact), backups, accessLog, redirect);
+        return new PrivacyNotice(name, contact, contactLink(contact), backups, accessLog, serverLog, redirect);
     }
 
     /**

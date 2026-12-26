@@ -86,6 +86,15 @@ class PrivacyNoticeTest {
         privacy.setAccessLog("tab\there");
         e = assertThrows(IllegalStateException.class, () -> PrivacyNotice.of(privacy));
         assertTrue(e.getMessage().startsWith("CWC_PRIVACY_ACCESS_LOG must be plain text"), e.getMessage());
+        privacy.setAccessLog("");
+        privacy.setServerLog("Kept for 14 days.\u2028Or longer.");
+        e = assertThrows(IllegalStateException.class, () -> PrivacyNotice.of(privacy));
+        assertEquals("CWC_PRIVACY_SERVER_LOG must be plain text on one line (no control characters)", e.getMessage());
+        privacy.setServerLog("y".repeat(PrivacyNotice.MAX_SENTENCE + 1));
+        e = assertThrows(IllegalStateException.class, () -> PrivacyNotice.of(privacy));
+        assertEquals("CWC_PRIVACY_SERVER_LOG may have at most 1000 characters", e.getMessage());
+        privacy.setServerLog("  The server's log is kept for 14 days.  ");
+        assertEquals("The server's log is kept for 14 days.", PrivacyNotice.of(privacy).serverLog());
     }
 
     @Test

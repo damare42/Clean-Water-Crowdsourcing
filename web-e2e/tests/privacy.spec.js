@@ -21,6 +21,8 @@ test('the privacy notice opens from the sign-in page', async ({page}) => {
         .toHaveText('Backups are kept for 14 days, and their off-site copies for 90 days.');
     await expect(page.locator('#access-log'))
         .toHaveText('The web server keeps at most 5 log files of 10 MB, oldest deleted first.');
+    await expect(page.locator('#server-log')).toHaveText('The server keeps its log for <em>7</em> days.');
+    await expect(page.locator('main em')).toHaveCount(0);
 
     // The server's own settings (defaults here) and the tile provider.
     await expect(page.locator('#security-log-days')).toHaveText('365');

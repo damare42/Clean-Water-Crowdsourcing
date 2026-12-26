@@ -648,9 +648,17 @@ running server's settings:
   address, kept for `CWC_SECURITY_LOG_RETENTION_DAYS`.
 - **Failed sign-ins** (for the lockout) are kept for a day; the request limits are counted in
   memory only.
+- **The server's own log** and the database's: sign-ins, registrations and failed sign-ins
+  with the username (as typed), refused actions and filed reports with the username, the client
+  address of requests that reached a rate limit, internal account ids of administrative actions
+  and password changes, and errors, which can contain values that were sent (PostgreSQL, for
+  example, logs `DETAIL: Key (username_key)=(alice) already exists.`). How long it is kept is
+  `CWC_PRIVACY_SERVER_LOG`.
 - **The access log** of the web server in front (`CWC_PRIVACY_ACCESS_LOG`) and **backups**
   (`CWC_PRIVACY_BACKUP_RETENTION`): the server cannot know them, so you state them; unset,
-  the notice says that they may exist without saying for how long.
+  the notice says that they may exist without saying for how long. The same holds for the
+  server's own log (`CWC_PRIVACY_SERVER_LOG`). `deploy/compose.yaml` sets the two log sentences
+  to match its log limits (5 files of 10 MB per container).
 - **Map tiles:** the browser loads them from the host of `CWC_TILE_URL` (OpenStreetMap's
   without it), which sees the visitor's address.
 - **Deleting an account** (by an administrator): the password hash, names, e-mail address,
@@ -690,6 +698,7 @@ Everything is set with environment variables; secrets only ever come from the en
 | `CWC_OPERATOR_NAME`, `CWC_OPERATOR_CONTACT` | (none) | Who runs the site and how to reach them, shown on the privacy notice ([Privacy (server)](#privacy-server)); an e-mail address or an `https://` URL as the contact becomes a link. The server warns at start-up while either is empty. |
 | `CWC_PRIVACY_BACKUP_RETENTION` | (none) | A sentence on the privacy notice: how long backups and their copies are kept. Unset, the notice says that backups may exist and that you have not said for how long. |
 | `CWC_PRIVACY_ACCESS_LOG` | (none; `deploy/compose.yaml` sets one) | A sentence on the privacy notice: what the web server in front of the server logs and for how long. Unset, the notice says that the web server may keep access logs. |
+| `CWC_PRIVACY_SERVER_LOG` | (none; `deploy/compose.yaml` sets one) | A sentence on the privacy notice: how long the server's and the database's own logs are kept (wherever you collect them). Unset, the notice says that you have not said for how long. |
 | `CWC_PRIVACY_URL` | (none) | Your own privacy notice: `/privacy` redirects there. Only an absolute `https://` URL; anything else stops the server at start-up with a message. |
 | `CWC_OPENAPI_ENABLED` | `false` | Serve the OpenAPI document at `/v3/api-docs` |
 | `CWC_ADMIN_PASSWORD_FILE` | (none) | `create-admin` only: read the password from this file |
@@ -769,6 +778,7 @@ The settings in `deploy/.env` (the template is `deploy/.env.example`; git ignore
 | `CWC_OPERATOR_NAME`, `CWC_OPERATOR_CONTACT` | (none) | Who runs the site and how to reach them, for the privacy notice ([Privacy (server)](#privacy-server)); fill them in before you open the site to others |
 | `CWC_PRIVACY_BACKUP_RETENTION` | (none) | How long backups and their copies are kept, one sentence for the privacy notice |
 | `CWC_PRIVACY_ACCESS_LOG` | a sentence on Caddy's log as limited in `compose.yaml` | What the web server logs and for how long; set it only if you change the log limits or put another web server in front |
+| `CWC_PRIVACY_SERVER_LOG` | a sentence on the server's and database's logs as limited in `compose.yaml` | How long the server's and the database's own logs are kept; set it only if you change the log limits or collect the logs elsewhere |
 | `CWC_PRIVACY_URL` | (none) | Your own privacy notice (`https://` only): `/privacy` redirects there |
 | `TZ` | `UTC` | The server's time zone (the nightly housekeeping runs at 03:17) |
 | `CWC_PROXY_SUBNET`, `CWC_PROXY_ADDRESS` | `172.30.80.0/24`, `172.30.80.10` | The internal network between Caddy and the server, and Caddy's address on it; change both only if the subnet clashes with yours |

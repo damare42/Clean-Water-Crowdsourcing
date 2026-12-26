@@ -28,6 +28,7 @@ import static server.support.ApiClient.json;
         "cwc.privacy.operator-contact=privacy@example.org",
         "cwc.privacy.backup-retention=Backups are kept for 14 days & copies for 90 days.",
         "cwc.privacy.access-log=Caddy keeps 5 files of 10 MB.",
+        "cwc.privacy.server-log=Kept <i>14</i> days & then deleted.",
         "cwc.security-log.retention-days=400",
         "cwc.sessions.web-idle=45m",
         "cwc.web.tile-url=https://tiles.example.org/{z}/{x}/{y}.png",
@@ -57,6 +58,12 @@ class PrivacyPageTest {
                 html);
         assertTrue(html.contains("Backups are kept for 14 days &amp; copies for 90 days."), html);
         assertTrue(html.contains("<p id=\"access-log\">Caddy keeps 5 files of 10 MB.</p>"), html);
+        assertTrue(html.contains("<span id=\"server-log\">Kept &lt;i&gt;14&lt;/i&gt; days &amp; then deleted.</span>"),
+                html);
+        assertFalse(html.contains("<i>14</i>"), html);
+        assertFalse(html.contains("has not stated how long this log is kept"), html);
+        String text = html.replaceAll("\\s+", " ");
+        assertTrue(text.contains("records sign-ins, registrations and failed sign-ins with the username"), text);
         assertTrue(html.contains("<span id=\"security-log-days\">400</span> days"), html);
         assertTrue(html.contains("<span id=\"web-idle\">45 minutes</span>"), html);
         assertTrue(html.contains("<span id=\"web-absolute\">12 hours</span>"), html);

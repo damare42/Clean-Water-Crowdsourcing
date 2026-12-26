@@ -149,6 +149,7 @@ class WebPagesTest {
         assertTrue(text.contains("may keep an access log of the requests, with your internet address; the operator has "
                 + "not stated what it keeps or for how long."), text);
         assertTrue(text.contains("<strong id=\"tile-host\">tile.openstreetmap.org</strong>"), text);
+        assertTrue(text.contains("The operator has not stated how long this log is kept."), text);
         // The API still answers with a problem, and the desktop app is never redirected.
         Response api = web.get("/api/v1/source-reports");
         assertEquals(401, api.status());

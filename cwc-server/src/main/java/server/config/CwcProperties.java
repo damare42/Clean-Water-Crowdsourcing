@@ -77,6 +77,8 @@ public class CwcProperties {
         private String backupRetention = "";
         /** A sentence on the web server's access log in front of the server (CWC_PRIVACY_ACCESS_LOG). */
         private String accessLog = "";
+        /** A sentence on how long the server's and the database's own logs are kept (CWC_PRIVACY_SERVER_LOG). */
+        private String serverLog = "";
         /** The operator's own notice: /privacy redirects there; https only (CWC_PRIVACY_URL). */
         private String url = "";
 
@@ -110,6 +112,14 @@ public class CwcProperties {
 
         public void setAccessLog(String accessLog) {
             this.accessLog = strip(accessLog);
+        }
+
+        public String getServerLog() {
+            return serverLog;
+        }
+
+        public void setServerLog(String serverLog) {
+            this.serverLog = strip(serverLog);
         }
 
         public String getUrl() {

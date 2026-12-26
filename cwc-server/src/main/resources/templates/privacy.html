@@ -91,6 +91,17 @@
             keep an access log of the requests, with your internet address; the operator has not stated what
             it keeps or for how long.</p>
 
+        <h3>The server's own log</h3>
+        <p>The server and its database also write an operational log, to run the site and to find faults. It
+            records sign-ins, registrations and failed sign-ins with the username (for failed ones as it was
+            typed), refused actions and who filed which report with the username, the internet address of
+            requests that reached a request limit, the internal account numbers in administrators' actions
+            and password changes, and errors, which can contain a username or other values that were sent.
+            <span id="server-log" th:if="${!privacy.serverLog().isEmpty()}"
+                  th:text="${privacy.serverLog()}">The log is kept for 14 days.</span><span
+                    id="server-log" th:if="${privacy.serverLog().isEmpty()}">The operator has not stated how
+                long this log is kept.</span></p>
+
         <h3>Backups</h3>
         <p>Backups of the database contain all of the above as it was when they were made.
             <span id="backup-retention" th:if="${!privacy.backupRetention().isEmpty()}"

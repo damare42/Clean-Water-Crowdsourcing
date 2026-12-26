@@ -66,6 +66,7 @@ const serverEnv = {
     CWC_OPERATOR_CONTACT: 'privacy@example.org',
     CWC_PRIVACY_BACKUP_RETENTION: 'Backups are kept for 14 days, and their off-site copies for 90 days.',
     CWC_PRIVACY_ACCESS_LOG: 'The web server keeps at most 5 log files of 10 MB, oldest deleted first.',
+    CWC_PRIVACY_SERVER_LOG: 'The server keeps its log for <em>7</em> days.',
     // Many sign-ins and registrations from one address in a few minutes.
     CWC_RATELIMITS_LOGINPERMINUTE: '1000',
     CWC_RATELIMITS_REGISTERPERHOUR: '1000',
