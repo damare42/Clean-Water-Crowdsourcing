@@ -28,6 +28,7 @@ import model.service.AccountService;
 import model.service.PermissionDeniedException;
 
 import java.math.BigDecimal;
+import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -122,6 +123,11 @@ public final class RemoteBackend implements Backend {
     @Override
     public String describe() {
         return "Server: " + connection.server().host();
+    }
+
+    @Override
+    public Optional<URI> privacyPage() {
+        return Optional.of(connection.server().privacyPage());
     }
 
     // Auth and profile

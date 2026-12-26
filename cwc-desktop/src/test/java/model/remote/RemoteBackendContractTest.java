@@ -133,6 +133,12 @@ class RemoteBackendContractTest {
         return JsonReader.parseObject(body);
     }
 
+    @Test
+    void thePrivacyLinkIsTheConfiguredServersPage() {
+        assertEquals(java.util.Optional.of(java.net.URI.create(stub.url() + "/privacy")), backend.privacyPage());
+        assertEquals(0, stub.requests().size(), "building the link sends nothing");
+    }
+
     // Auth
 
     @Test

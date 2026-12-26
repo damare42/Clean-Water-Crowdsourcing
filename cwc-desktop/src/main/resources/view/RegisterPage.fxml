@@ -106,6 +106,13 @@
                               <Button fx:id="registerButton" defaultButton="true" mnemonicParsing="false" onAction="#registerPressed" onKeyPressed="#registerEntered" styleClass="accent" text="Create account" />
                            </children>
                         </HBox>
+                        <!-- Server mode only: the server's privacy notice, in the system browser. -->
+                        <HBox fx:id="privacyRow" managed="false" visible="false" styleClass="auth-footer">
+                           <children>
+                              <Label text="What the server keeps about you:" />
+                              <Button fx:id="privacyButton" mnemonicParsing="false" onAction="#privacyPressed" styleClass="link-button" text="Privacy" />
+                           </children>
+                        </HBox>
                      </children>
                   </VBox>
                </children>

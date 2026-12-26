@@ -1,5 +1,8 @@
 package model.client;
 
+import java.net.URI;
+import java.util.Optional;
+
 /**
  * Where the app's accounts and reports are: on this computer (the local SQLite database) or
  * on a server. The screens only talk to these clients, so they work the same way in both
@@ -16,6 +19,13 @@ public interface Backend extends AutoCloseable {
      * @return a short description for the user, e.g. "This computer only" or "Server: example.org"
      */
     String describe();
+
+    /**
+     * @return the server's privacy notice, opened in the browser; empty for "This computer only"
+     */
+    default Optional<URI> privacyPage() {
+        return Optional.empty();
+    }
 
     AuthClient auth();
 

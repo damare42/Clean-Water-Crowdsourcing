@@ -65,6 +65,8 @@ public class RegistrationController implements Initializable, Page {
     private HBox compactBrand;
     @FXML
     private Label passwordHelp;
+    @FXML
+    private HBox privacyRow;
 
     private final FieldErrors fieldErrors = new FieldErrors();
 
@@ -78,6 +80,18 @@ public class RegistrationController implements Initializable, Page {
     @Override
     public void setApp(Main application) {
         this.application = application;
+        boolean remote = application.getBackend().privacyPage().isPresent();
+        privacyRow.setVisible(remote);
+        privacyRow.setManaged(remote);
+    }
+
+    /**
+     * Opens the server's privacy notice ({@code <server>/privacy}) in the system browser. The
+     * address comes from the configured server, never from what is typed on this page.
+     */
+    @FXML
+    private void privacyPressed() {
+        application.getBackend().privacyPage().ifPresent(url -> application.openExternalLink(url.toString()));
     }
 
     @Override
