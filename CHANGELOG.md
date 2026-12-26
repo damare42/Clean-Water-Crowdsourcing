@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `deploy/compose.yaml`: every service's logs are limited to 5 files of 10 MB (Docker's
+  `json-file` driver); before, they grew without limit. CI checks the limits on all five
+  services.
+
 ## [1.1.0] - 2026-12-20
 
 The desktop app can now share reports through a Clean Water Crowdsourcing server. On the

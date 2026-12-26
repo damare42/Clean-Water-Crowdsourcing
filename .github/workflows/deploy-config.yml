@@ -88,6 +88,24 @@ jobs:
           test "$(jq -c '[.services.migrate.secrets[].source]' config.json)" = '["db_migration_password"]'
           test "$(jq -r '.services.server.read_only' config.json)" = true
 
+      - name: Log limits on every service
+        # Every service, the backup one included, logs with json-file and a size limit
+        # (compose.yaml, x-logging). "backup" is in a profile, so only "--profile backup" lists
+        # it: the list of services must be all five.
+        run: |
+          docker compose --env-file .env.example --profile backup config --format json > config-all.json
+          test "$(jq -c '.services | keys' config-all.json)" = '["backup","caddy","db","migrate","server"]'
+          missing="$(jq -r '.services | to_entries[]
+            | select(.value.logging.driver != "json-file"
+                     or (.value.logging.options["max-size"] // "") == ""
+                     or (.value.logging.options["max-file"] // "") == "")
+            | .key' config-all.json)"
+          for service in $missing; do
+            echo "::error::service $service has no json-file log limits (max-size and max-file)"
+          done
+          test -z "$missing"
+          jq -c '.services | map_values(.logging)' config-all.json
+
       - name: Caddyfile
         run: |
           docker run --rm -e CWC_DOMAIN -e CWC_ACME_EMAIL \
