@@ -113,10 +113,54 @@ jobs:
           test -z "$missing"
           test "$services" = "$expected"
 
+      - name: Base images are pinned by digest
+        # Every FROM in the Dockerfile (except one naming an earlier stage), its "# syntax="
+        # frontend and every image in compose.yaml (all profiles, rendered by the step above)
+        # name tag@sha256:<digest>.
+        # The one exception is explicit: cwc-server:local, built here by the services that
+        # have "build:".
+        run: |
+          unpinned="$(awk '
+            toupper($1) == "FROM" {
+              i = 2; while ($i ~ /^--/) i++
+              image = $i
+              if (!(tolower(image) in stage) && image !~ /@sha256:[0-9a-f]{64}$/) print image
+              if (tolower($(i + 1)) == "as") stage[tolower($(i + 2))] = 1
+            }' Dockerfile)"
+          for image in $unpinned; do
+            echo "::error file=deploy/Dockerfile::FROM $image has no @sha256: digest"
+          done
+          # A parser directive: only at the top, before any comment or instruction.
+          syntax="$(awk '!/^#[[:space:]]*[a-zA-Z]+[[:space:]]*=/ { exit }
+            tolower($0) ~ /^#[[:space:]]*syntax[[:space:]]*=/ { sub(/^#[[:space:]]*[a-zA-Z]+[[:space:]]*=[[:space:]]*/, ""); print }' Dockerfile)"
+          echo "syntax: ${syntax:-(none)}"
+          if [ -n "$syntax" ] && ! [[ "$syntax" =~ @sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error file=deploy/Dockerfile::# syntax=$syntax has no @sha256: digest"
+            unpinned="$unpinned $syntax"
+          fi
+          jq -r '.services | to_entries[] | "\(.key) \(.value.image)"' config-all.json
+          unpinned_services="$(jq -r '.services | to_entries[]
+            | select(.value.image // "" | test("@sha256:[0-9a-f]{64}$") | not)
+            | select((.value.image == "cwc-server:local" and (.value | has("build"))) | not)
+            | "\(.key)=\(.value.image)"' config-all.json)"
+          for entry in $unpinned_services; do
+            echo "::error file=deploy/compose.yaml::service ${entry%%=*}: image ${entry#*=} has no @sha256: digest"
+          done
+          # db and backup must run the same PostgreSQL image (pg_dump matches the server).
+          db_image="$(jq -r '.services.db.image' config-all.json)"
+          backup_image="$(jq -r '.services.backup.image' config-all.json)"
+          if [ "$db_image" != "$backup_image" ]; then
+            echo "::error file=deploy/compose.yaml::db ($db_image) and backup ($backup_image) must use the same image"
+            unpinned_services="$unpinned_services backup"
+          fi
+          test -z "$unpinned"
+          test -z "$unpinned_services"
+
       - name: Caddyfile
+        # With the image compose.yaml pins for the caddy service.
         run: |
           docker run --rm -e CWC_DOMAIN -e CWC_ACME_EMAIL \
-            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 \
+            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" "$(jq -r '.services.caddy.image' config-all.json)" \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
       - name: Start the database, the migrations and the server

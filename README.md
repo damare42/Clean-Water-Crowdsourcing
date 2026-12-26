@@ -702,10 +702,10 @@ default passwords, and the database refuses to initialise without the password f
 
 | Service | What it does |
 |---|---|
-| `db` | `postgres:16`, data in the volume `db-data`. On the first start (empty volume) `postgres-init/10-roles.sh` creates the migration role, the runtime role and the database ([Database roles](#database-roles)). Reachable only from the server. |
+| `db` | PostgreSQL 16 on Debian trixie (`postgres:16.x-trixie`, pinned by digest), data in the volume `db-data`. On the first start (empty volume) `postgres-init/10-roles.sh` creates the migration role, the runtime role and the database ([Database roles](#database-roles)). Reachable only from the server. |
 | `migrate` | The server image with the command `migrate`: applies the migrations as the migration role, then exits. Runs on every `docker compose up`; the server starts only after it succeeded. |
 | `server` | The image from `deploy/Dockerfile` (Temurin 21 JRE, non-root user, read-only file system), as the runtime role with `CWC_DB_MIGRATIONS=external`: it never gets the migration role's password, and refuses to start while the schema is not up to date. No internet access. |
-| `caddy` | `caddy:2` with `deploy/Caddyfile`: the only service with published ports (80, 443). HTTPS for `CWC_DOMAIN`, HTTP redirected to HTTPS, `/actuator` not served to the internet. The server trusts `X-Forwarded-For` only from Caddy's fixed address. |
+| `caddy` | Caddy 2 (`caddy:2.x`, pinned by digest) with `deploy/Caddyfile`: the only service with published ports (80, 443). HTTPS for `CWC_DOMAIN`, HTTP redirected to HTTPS, `/actuator` not served to the internet. The server trusts `X-Forwarded-For` only from Caddy's fixed address. |
 | `backup` | Not started by `up`: `docker compose run --rm backup` makes a backup (below). |
 
 The settings in `deploy/.env` (the template is `deploy/.env.example`; git ignores `.env`):
@@ -750,8 +750,61 @@ later does not change it in the database: change it there too
 `docker compose up -d`. On a database you set up yourself, create the roles as in
 [Database roles](#database-roles).
 
-**Updates.** `git pull`, then `docker compose up -d --build`: the migrate service applies the
-new migrations before the new server starts.
+**Updates.** Run a release, never `master`. Back up first ([Backups](#backups)), then:
+
+```sh
+git fetch --tags
+git checkout vX.Y.Z                  # the release, e.g. the newest on the Releases page
+docker compose up -d --build         # in deploy/
+```
+
+The migrate service applies the new migrations before the new server starts. A step-by-step
+runbook for the host, with the checks afterwards and the way back, is to come
+(`docs/DEPLOYMENT.md`, [deployment plan](docs/DEPLOYMENT_PLAN.md) D4).
+
+**Base images and their updates.** The images the stack is built from and runs (Temurin 17
+JDK and 21 JRE in `deploy/Dockerfile`, PostgreSQL 16 and Caddy 2 in `compose.yaml`) are
+pinned by tag and digest, so a rebuild uses exactly the same images; CI refuses a base image
+without a digest (`cwc-server:local`, built from the Dockerfile, is the only exception).
+Dependabot (`.github/dependabot.yml`) proposes new minor and patch versions every week, tag and
+digest together, as pull requests that CI builds and starts, and also a new digest of the same
+tag when the image was rebuilt (e.g. for operating-system security fixes); major versions (a new
+PostgreSQL major needs a dump and restore) are not proposed. The Dockerfile's `# syntax=` line
+(BuildKit's Dockerfile frontend) is pinned by digest too, but Dependabot does not update it: its
+digest is refreshed by hand, at the same cadence. Dependabot also proposes updates of the Maven
+dependencies and the workflows' actions (there, a major version comes on its own). The host's
+automatic updates cover its operating system, not the containers: a fixed PostgreSQL, Caddy or
+Java reaches a running server **only through a release** and the update above. So there is a
+patch release soon after a merged base-image update that fixes a security issue, and otherwise
+at least one release a month while base-image updates are waiting.
+
+**PostgreSQL's Debian release.** The database image's tag names its Debian release
+(`16.x-trixie`), and Dependabot keeps it, because the database sorts text with the C library's
+(glibc's) collation: a newer Debian brings a newer glibc, whose changed sort order can leave the
+text indexes (e.g. the unique username index) out of order, without an error. Moving to another
+Debian release (e.g. when `trixie` is no longer updated) is therefore a step of its own, in a
+quiet hour: take a backup first ([Backups](#backups)), stop the server
+(`docker compose stop caddy server`), change the tag and digest of `db` and `backup` in
+`compose.yaml` (CI checks that they are the same), start the database with
+`docker compose up -d db`, then rebuild the indexes and record the new collation version,
+which also clears PostgreSQL's collation-version warning in its log:
+
+```sh
+docker compose exec db psql -U postgres -d cwc -c 'REINDEX DATABASE cwc'
+docker compose exec db psql -U postgres -d cwc -c 'ALTER DATABASE cwc REFRESH COLLATION VERSION'
+docker compose exec db psql -U postgres -d postgres \
+  -c 'ALTER DATABASE postgres REFRESH COLLATION VERSION' \
+  -c 'ALTER DATABASE template1 REFRESH COLLATION VERSION'
+docker compose up -d
+```
+
+(With another `CWC_DB_NAME`, use that name in the first two commands. The statements need the
+database's owner or the superuser; `REINDEX DATABASE` must run while connected to that
+database. The third command records the new version for the two built-in databases, which
+would otherwise warn on every connection; `template1` is what new databases are copied from.)
+If `REINDEX` reports a duplicate key (e.g. "could not create unique index"), do not start the
+server: go back to the old tag and digest, or restore the backup, and resolve the duplicate
+first.
 
 **Logs.** Every container logs with Docker's `json-file` driver, limited to 5 files of 10 MB
 (about 50 MB per container; the oldest file is deleted first), set once in `compose.yaml`
