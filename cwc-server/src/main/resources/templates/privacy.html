@@ -98,8 +98,10 @@
         <p>The server and its database also write an operational log, to run the site and to find faults. It
             records sign-ins, registrations and failed sign-ins with the username (for failed ones as it was
             typed), refused actions and who filed which report with the username, the internet address of
-            requests that reached a request limit, the internal account numbers in administrators' actions
-            and password changes, and errors, which can contain a username or other values that were sent.
+            requests that reached a request limit (for filing reports, the internal account number), the
+            internal account numbers in administrators' actions and password changes, the report of an
+            import of desktop databases with the usernames it names, and errors, which can contain a
+            username or other values that were sent.
             <span id="server-log" th:if="${!privacy.serverLog().isEmpty()}"
                   th:text="${privacy.serverLog()}">The log is kept for 14 days.</span><span
                     id="server-log" th:if="${privacy.serverLog().isEmpty()}">The operator has not stated how

@@ -652,8 +652,9 @@ running server's settings:
   housekeeping, so each can stay up to a day longer than its period.
 - **The server's own log** and the database's: sign-ins, registrations and failed sign-ins
   with the username (as typed), refused actions and filed reports with the username, the client
-  address of requests that reached a rate limit, internal account ids of administrative actions
-  and password changes, and errors, which can contain values that were sent (PostgreSQL, for
+  address of requests that reached a rate limit (for filing reports, the account id), internal
+  account ids of administrative actions and password changes, the report of an `import-sqlite`
+  run with the usernames it names, and errors, which can contain values that were sent (PostgreSQL, for
   example, logs `DETAIL: Key (username_key)=(alice) already exists.`). How long it is kept is
   `CWC_PRIVACY_SERVER_LOG`.
 - **The access log** of the web server in front (`CWC_PRIVACY_ACCESS_LOG`) and **backups**
