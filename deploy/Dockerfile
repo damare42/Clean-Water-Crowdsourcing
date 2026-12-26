@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # The Clean Water Crowdsourcing server as a container image. Build from the repository root:
 #
@@ -11,6 +11,9 @@
 # proposes new patch versions, tag and digest together, as pull requests that CI checks; CI
 # also refuses a FROM without a digest. Look a digest up with
 # "docker buildx imagetools inspect <image:tag>" (the "Digest:" line at the top).
+# The "# syntax=" line above (BuildKit's Dockerfile frontend) is pinned the same way, but
+# Dependabot does not update it: refresh its digest by hand, at the same cadence as the base
+# images ("docker buildx imagetools inspect docker/dockerfile:1").
 
 # Build stage: the project's Java release (17) with the Maven wrapper, which pins Maven.
 FROM eclipse-temurin:17.0.21.1_2-jdk-noble@sha256:e1023fefc4dc08fe5d48911edd23a43534c131cd06565857761a6485c59066c4 AS build

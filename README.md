@@ -767,8 +767,11 @@ JDK and 21 JRE in `deploy/Dockerfile`, PostgreSQL 16 and Caddy 2 in `compose.yam
 pinned by tag and digest, so a rebuild uses exactly the same images; CI refuses a base image
 without a digest (`cwc-server:local`, built from the Dockerfile, is the only exception).
 Dependabot (`.github/dependabot.yml`) proposes new minor and patch versions every week, tag and
-digest together, as pull requests that CI builds and starts; major versions (a new PostgreSQL
-major needs a dump and restore) are not proposed. It also proposes updates of the Maven
+digest together, as pull requests that CI builds and starts, and also a new digest of the same
+tag when the image was rebuilt (e.g. for operating-system security fixes); major versions (a new
+PostgreSQL major needs a dump and restore) are not proposed. The Dockerfile's `# syntax=` line
+(BuildKit's Dockerfile frontend) is pinned by digest too, but Dependabot does not update it: its
+digest is refreshed by hand, at the same cadence. It also proposes updates of the Maven
 dependencies and the workflows' actions (there, a major version comes on its own). The host's automatic updates cover its operating system, not the
 containers: a fixed PostgreSQL, Caddy or Java reaches a running server **only through a
 release** and the update above. So there is a patch release soon after a merged base-image

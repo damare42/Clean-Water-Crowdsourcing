@@ -114,8 +114,9 @@ jobs:
           test "$services" = "$expected"
 
       - name: Base images are pinned by digest
-        # Every FROM in the Dockerfile (except one naming an earlier stage) and every image in
-        # compose.yaml (all profiles, rendered by the step above) names tag@sha256:<digest>.
+        # Every FROM in the Dockerfile (except one naming an earlier stage), its "# syntax="
+        # frontend and every image in compose.yaml (all profiles, rendered by the step above)
+        # name tag@sha256:<digest>.
         # The one exception is explicit: cwc-server:local, built here by the services that
         # have "build:".
         run: |
@@ -129,6 +130,14 @@ jobs:
           for image in $unpinned; do
             echo "::error file=deploy/Dockerfile::FROM $image has no @sha256: digest"
           done
+          # A parser directive: only at the top, before any comment or instruction.
+          syntax="$(awk '!/^#[[:space:]]*[a-zA-Z]+[[:space:]]*=/ { exit }
+            tolower($0) ~ /^#[[:space:]]*syntax[[:space:]]*=/ { sub(/^#[[:space:]]*[a-zA-Z]+[[:space:]]*=[[:space:]]*/, ""); print }' Dockerfile)"
+          echo "syntax: ${syntax:-(none)}"
+          if [ -n "$syntax" ] && ! [[ "$syntax" =~ @sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error file=deploy/Dockerfile::# syntax=$syntax has no @sha256: digest"
+            unpinned="$unpinned $syntax"
+          fi
           jq -r '.services | to_entries[] | "\(.key) \(.value.image)"' config-all.json
           unpinned_services="$(jq -r '.services | to_entries[]
             | select(.value.image // "" | test("@sha256:[0-9a-f]{64}$") | not)
