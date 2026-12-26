@@ -27,7 +27,7 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <maven.compiler.release>17</maven.compiler.release>
 
-        <javafx.version>21.0.5</javafx.version>
+        <javafx.version>27.0.1.1</javafx.version>
         <junit.version>5.10.3</junit.version>
         <sqlite-jdbc.version>3.54.1.0</sqlite-jdbc.version>
         <!-- AtlantaFX is pinned to 2.0.1: it is the last release built for Java 17 (class
