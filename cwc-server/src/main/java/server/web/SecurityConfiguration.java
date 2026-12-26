@@ -83,7 +83,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         // The web client: its files, and the pages a signed-out visitor needs.
-                        .requestMatchers(HttpMethod.GET, "/assets/**", "/signin", "/register").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/assets/**", "/signin", "/register", "/privacy").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((request, response, ex) -> {

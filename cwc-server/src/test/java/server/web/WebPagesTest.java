@@ -139,6 +139,7 @@ class WebPagesTest {
 
         assertEquals(200, page(web, "/signin").status());
         assertEquals(200, page(web, "/register").status());
+        assertEquals(200, page(web, "/privacy").status());
         // The API still answers with a problem, and the desktop app is never redirected.
         Response api = web.get("/api/v1/source-reports");
         assertEquals(401, api.status());
@@ -244,6 +245,8 @@ class WebPagesTest {
         Map<String, Response> pages = new LinkedHashMap<>();
         pages.put("/signin", page(browser(), "/signin"));
         pages.put("/register", page(browser(), "/register"));
+        pages.put("/privacy", page(browser(), "/privacy"));
+        pages.put("/privacy (signed in)", page(manager, "/privacy"));
         pages.put("/nowhere", page(manager, "/nowhere"));
         for (String path : PAGES) {
             pages.put(path, page(manager, path));
