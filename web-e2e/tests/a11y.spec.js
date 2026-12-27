@@ -16,6 +16,8 @@ test.describe('axe', () => {
         await checkAxe(page, 'sign-in with a ban notice');
         await page.goto('/register');
         await checkAxe(page, 'register');
+        await page.goto('/privacy');
+        await checkAxe(page, 'privacy');
     });
 
     test('signed-in pages (Manager: every page)', async ({page}) => {

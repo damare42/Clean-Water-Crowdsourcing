@@ -19,6 +19,8 @@ for (const [width, height] of SIZES) {
             await screenshot(page, size + '-02-signin-banned');
             await page.goto('/register');
             await screenshot(page, size + '-03-register');
+            await page.goto('/privacy');
+            await screenshot(page, size + '-04-privacy');
 
             await signIn(page, state().accounts.manager);
             await expect(page.locator('.leaflet-tile-loaded').first()).toBeVisible();

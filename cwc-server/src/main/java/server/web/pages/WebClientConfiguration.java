@@ -15,8 +15,8 @@ import server.web.TileProvider;
 import java.time.Duration;
 
 /**
- * The web client's settings: the map tiles (checked at start-up), its page errors and its
- * files under a versioned path with long-lived caching ({@link WebAssets}).
+ * The web client's settings: the map tiles and the privacy notice (checked at start-up), its
+ * page errors and its files under a versioned path with long-lived caching ({@link WebAssets}).
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnWebApplication
@@ -43,6 +43,24 @@ public class WebClientConfiguration implements WebMvcConfigurer {
             LOGGER.info("Web client map tiles from {}", tiles.origin());
         }
         return tiles;
+    }
+
+    /**
+     * The privacy notice's settings, checked at start-up. Without the operator's name and
+     * contact the page says that the operator has not named themselves, and the server warns.
+     */
+    @Bean
+    PrivacyNotice privacyNotice(CwcProperties properties) {
+        PrivacyNotice notice = PrivacyNotice.of(properties.getPrivacy());
+        if (!notice.operatorNamed()) {
+            LOGGER.warn("The privacy notice (/privacy) does not name who runs this site: set CWC_OPERATOR_NAME and "
+                    + "CWC_OPERATOR_CONTACT (see the README, \"Privacy (server)\"). Until then it says that the "
+                    + "operator has not named themselves.");
+        }
+        if (notice.redirect() != null) {
+            LOGGER.info("/privacy redirects to the operator's notice at {}", notice.redirect());
+        }
+        return notice;
     }
 
     /** The pages get its base path as {@code ${assets}} (PageModel). */

@@ -37,6 +37,7 @@ class LocalBackendTest {
     void signInRegistrationAndReportsGoToTheLocalServices() {
         assertFalse(backend.isRemote());
         assertEquals("This computer only", backend.describe());
+        assertTrue(backend.privacyPage().isEmpty(), "no privacy link in local mode");
         Account kim = backend.auth().register("kim", AccountType.Manager, "Kim", "Lee", "k@example.com",
                 "k@example.com", "abc123".toCharArray(), "abc123".toCharArray());
         assertEquals(kim.getId(), backend.auth().registeredAccount("KIM").orElseThrow().getId());

@@ -626,6 +626,60 @@ failed and was rolled back), 2 wrong arguments, 3 imported but some rows were re
 database refuses a write, the command prints only the SQLState and the constraint or table
 name, never the row's values (its database connection does not ask the server for them).
 
+### Privacy (server)
+
+The web client has a privacy notice at `/privacy`, linked from the sign-in and registration
+pages and from every page's footer; the desktop app opens it in the browser from its sign-in
+and registration pages when it uses a server. It can be read without an account. It tells
+visitors what the server keeps, why and for how long, and takes the facts from the code and the
+running server's settings:
+
+- **Accounts:** username, account type, first and last name, e-mail address, and the phone
+  number and address if added on the profile page; the password only as a PBKDF2 hash.
+- **Reports:** their place, values, time and the reporter's username; kept for as long as the
+  site runs, also after the account is deleted.
+- **Sessions:** a hash of the token, the start and last use, the client address and the
+  User-Agent, with the lifetimes of `cwc.sessions.*`; ended sessions are deleted every night,
+  and the reasons for revoked sessions are kept for `cwc.sessions.desktop-absolute`.
+- **Cookies:** only the session cookie and the CSRF token's (`__Host-cwc_session`,
+  `__Host-cwc_csrf`), both needed to sign in; no tracking or analytics cookies, and the pages
+  keep nothing in the browser's storage (`BrowserStorageTest` checks every served script,
+  Leaflet included).
+- **The security log:** the events of [Security log](#security-log), each with the client
+  address, kept for `CWC_SECURITY_LOG_RETENTION_DAYS`.
+- **Failed sign-ins** (for the lockout) are kept for a day; the request limits are counted in
+  memory only. These, revoked sessions and old security log events are deleted by the nightly
+  housekeeping, so each can stay up to a day longer than its period.
+- **The server's own log** and the database's: sign-ins, registrations and failed sign-ins
+  with the username (as typed), refused actions and filed reports with the username, the client
+  address of requests that reached a rate limit (for filing reports, the account id), internal
+  account ids of administrative actions and password changes, the report of an `import-sqlite`
+  run with the usernames it names, and errors, which can contain values that were sent (PostgreSQL, for
+  example, logs `DETAIL: Key (username_key)=(alice) already exists.`). How long it is kept is
+  `CWC_PRIVACY_SERVER_LOG`.
+- **The access log** of the web server in front (`CWC_PRIVACY_ACCESS_LOG`) and **backups**
+  (`CWC_PRIVACY_BACKUP_RETENTION`): the server cannot know them, so you state them; unset,
+  the notice says that they may exist without saying for how long. The same holds for the
+  server's own log (`CWC_PRIVACY_SERVER_LOG`). `deploy/compose.yaml` sets the two log sentences
+  to match its log limits (5 files of 10 MB per container).
+- **Map tiles:** the browser loads them from the host of `CWC_TILE_URL` (OpenStreetMap's
+  without it), which sees the visitor's address and, after "Use my location" (or when the map
+  starts at the time zone's region), the approximate position.
+- **Deleting an account** (by an administrator): the password hash, names, e-mail address,
+  phone and address are removed and its sessions end; the username, account type, the creation
+  and deletion times, the reports, the security log events (until they age out) and older
+  backups are kept.
+
+Name yourself with `CWC_OPERATOR_NAME` and `CWC_OPERATOR_CONTACT` before you open the site to
+others: until both are set, the server logs a warning at start-up and the notice says that the
+operator has not named themselves. All the settings are plain text, shown escaped (never as
+HTML). If you have your own notice, set `CWC_PRIVACY_URL` to it and `/privacy` redirects there;
+the desktop app's link follows the redirect.
+
+This notice is not legal advice. You, as the operator, are responsible for the privacy notice
+where you run the site, and for what the law there requires of it; check that the text is
+right for your site and add to it (with `CWC_PRIVACY_URL`) where it is not.
+
 ### Configuration
 
 Everything is set with environment variables; secrets only ever come from the environment
@@ -645,6 +699,11 @@ Everything is set with environment variables; secrets only ever come from the en
 | `CWC_TILE_ATTRIBUTION` | (none) | The provider's required credit line, shown on the map; required with `CWC_TILE_URL`. Text, entities such as `&copy;`, and `<a href="https://...">` links only. |
 | `CWC_TILE_MAX_ZOOM` | `19` | The provider's highest zoom level (1–24) |
 | `CWC_TILE_KEY` | (none) | The provider's **public** browser key, put into `{key}` in `CWC_TILE_URL`. Every visitor can see it: restrict it to your domain in the provider's account. |
+| `CWC_OPERATOR_NAME`, `CWC_OPERATOR_CONTACT` | (none) | Who runs the site and how to reach them, shown on the privacy notice ([Privacy (server)](#privacy-server)); an e-mail address or an `https://` URL as the contact becomes a link. The server warns at start-up while either is empty. |
+| `CWC_PRIVACY_BACKUP_RETENTION` | (none) | A sentence on the privacy notice: how long backups and their copies are kept. Unset, the notice says that backups may exist and that you have not said for how long. |
+| `CWC_PRIVACY_ACCESS_LOG` | (none; `deploy/compose.yaml` sets one) | A sentence on the privacy notice: what the web server in front of the server logs and for how long. Unset, the notice says that the web server may keep access logs. |
+| `CWC_PRIVACY_SERVER_LOG` | (none; `deploy/compose.yaml` sets one) | A sentence on the privacy notice: how long the server's and the database's own logs are kept (wherever you collect them). Unset, the notice says that you have not said for how long. |
+| `CWC_PRIVACY_URL` | (none) | Your own privacy notice: `/privacy` redirects there. Only an absolute `https://` URL; anything else stops the server at start-up with a message. |
 | `CWC_OPENAPI_ENABLED` | `false` | Serve the OpenAPI document at `/v3/api-docs` |
 | `CWC_ADMIN_PASSWORD_FILE` | (none) | `create-admin` only: read the password from this file |
 | `CWC_SECRETS_DIR` | `/run/secrets` | Directory of settings as files (Docker secrets): a file named like a variable, e.g. `CWC_DB_PASSWORD`, holds its value (a trailing newline is ignored). A variable that is also set in the environment wins. Ignored if the directory does not exist. |
@@ -720,6 +779,11 @@ The settings in `deploy/.env` (the template is `deploy/.env.example`; git ignore
 | `CWC_SECURITY_LOG_RETENTION_DAYS` | `365` | As in [Configuration](#configuration) |
 | `CWC_TILE_URL`, `CWC_TILE_ATTRIBUTION`, `CWC_TILE_KEY`, `CWC_TILE_MAX_ZOOM` | (none: OpenStreetMap), `19` | The web client's map tiles, passed to the server as they are ([Map tiles](#map-tiles)); choose a provider before you open the site to others |
 | `CWC_BACKUP_KEEP` | `14` | Backups kept by `docker compose run --rm backup` |
+| `CWC_OPERATOR_NAME`, `CWC_OPERATOR_CONTACT` | (none) | Who runs the site and how to reach them, for the privacy notice ([Privacy (server)](#privacy-server)); fill them in before you open the site to others |
+| `CWC_PRIVACY_BACKUP_RETENTION` | (none) | How long backups and their copies are kept, one sentence for the privacy notice |
+| `CWC_PRIVACY_ACCESS_LOG` | a sentence on Caddy's log as limited in `compose.yaml` | What the web server logs and for how long; set it only if you change the log limits or put another web server in front |
+| `CWC_PRIVACY_SERVER_LOG` | a sentence on the server's and database's logs as limited in `compose.yaml` | How long the server's and the database's own logs are kept; set it only if you change the log limits or collect the logs elsewhere |
+| `CWC_PRIVACY_URL` | (none) | Your own privacy notice (`https://` only): `/privacy` redirects there |
 | `TZ` | `UTC` | The server's time zone (the nightly housekeeping runs at 03:17) |
 | `CWC_PROXY_SUBNET`, `CWC_PROXY_ADDRESS` | `172.30.80.0/24`, `172.30.80.10` | The internal network between Caddy and the server, and Caddy's address on it; change both only if the subnet clashes with yours |
 

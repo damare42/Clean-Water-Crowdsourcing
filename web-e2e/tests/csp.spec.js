@@ -34,6 +34,9 @@ test('headers and markup of every page', async ({page}) => {
     expect(headers['cache-control']).toContain('no-store');
     checkMarkup('/signin', await response.text());
     checkMarkup('/register', await (await page.goto('/register')).text());
+    const privacy = await page.goto('/privacy');
+    expect(privacy.headers()['content-security-policy'], '/privacy').toBe(POLICY);
+    checkMarkup('/privacy', await privacy.text());
 
     await signIn(page, state().accounts.manager);
     for (const url of ['/map', '/reports/source', '/reports/purity', '/reports/source/1', '/reports/purity/1', '/history',

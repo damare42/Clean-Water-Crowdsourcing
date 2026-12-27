@@ -25,6 +25,7 @@ public class CwcProperties {
     private final Sessions sessions = new Sessions();
     private final RateLimits rateLimits = new RateLimits();
     private final SecurityLog securityLog = new SecurityLog();
+    private final Privacy privacy = new Privacy();
 
     public int getPasswordIterations() {
         return passwordIterations;
@@ -56,6 +57,82 @@ public class CwcProperties {
 
     public SecurityLog getSecurityLog() {
         return securityLog;
+    }
+
+    public Privacy getPrivacy() {
+        return privacy;
+    }
+
+    /**
+     * The privacy notice of the web client ({@code /privacy}, README "Privacy (server)"): who
+     * runs the site and what the server cannot know by itself. Plain text, never HTML; checked
+     * at start-up by {@code server.web.pages.PrivacyNotice}.
+     */
+    public static class Privacy {
+        /** Who runs this site (CWC_OPERATOR_NAME). */
+        private String operatorName = "";
+        /** How to reach them: an e-mail address, an https URL or other text (CWC_OPERATOR_CONTACT). */
+        private String operatorContact = "";
+        /** A sentence on how long backups and their copies are kept (CWC_PRIVACY_BACKUP_RETENTION). */
+        private String backupRetention = "";
+        /** A sentence on the web server's access log in front of the server (CWC_PRIVACY_ACCESS_LOG). */
+        private String accessLog = "";
+        /** A sentence on how long the server's and the database's own logs are kept (CWC_PRIVACY_SERVER_LOG). */
+        private String serverLog = "";
+        /** The operator's own notice: /privacy redirects there; https only (CWC_PRIVACY_URL). */
+        private String url = "";
+
+        public String getOperatorName() {
+            return operatorName;
+        }
+
+        public void setOperatorName(String operatorName) {
+            this.operatorName = strip(operatorName);
+        }
+
+        public String getOperatorContact() {
+            return operatorContact;
+        }
+
+        public void setOperatorContact(String operatorContact) {
+            this.operatorContact = strip(operatorContact);
+        }
+
+        public String getBackupRetention() {
+            return backupRetention;
+        }
+
+        public void setBackupRetention(String backupRetention) {
+            this.backupRetention = strip(backupRetention);
+        }
+
+        public String getAccessLog() {
+            return accessLog;
+        }
+
+        public void setAccessLog(String accessLog) {
+            this.accessLog = strip(accessLog);
+        }
+
+        public String getServerLog() {
+            return serverLog;
+        }
+
+        public void setServerLog(String serverLog) {
+            this.serverLog = strip(serverLog);
+        }
+
+        public String getUrl() {
+            return url;
+        }
+
+        public void setUrl(String url) {
+            this.url = strip(url);
+        }
+
+        private static String strip(String value) {
+            return value == null ? "" : value.strip();
+        }
     }
 
     /** The security log's retention (the nightly maintenance job). */

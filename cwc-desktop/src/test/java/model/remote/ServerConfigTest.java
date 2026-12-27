@@ -49,6 +49,15 @@ class ServerConfigTest {
     }
 
     @Test
+    void thePrivacyPageIsOnTheConfiguredServer() {
+        assertEquals(URI.create("https://cwc.example.org/privacy"), ServerConfig.parse("https://cwc.example.org").privacyPage());
+        assertEquals(URI.create("https://cwc.example.org:8443/water/privacy"),
+                ServerConfig.parse("HTTPS://CWC.example.org:8443/water/").privacyPage());
+        assertEquals(URI.create("http://127.0.0.1:8080/privacy"), ServerConfig.parse("http://127.0.0.1:8080").privacyPage());
+        assertEquals(URI.create("http://[::1]:8080/privacy"), ServerConfig.parse("http://[::1]:8080").privacyPage());
+    }
+
+    @Test
     void everyApiUrlStaysOnTheServer() {
         ServerConfig server = ServerConfig.parse("https://good.example/water");
         assertEquals(URI.create("https://good.example/water/api/v1/source-reports?limit=500&after=0"),

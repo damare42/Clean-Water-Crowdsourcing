@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<!--
+    The privacy notice (PageController.privacy), signed in or not. The facts come from the
+    server's own settings (session lifetimes, cookies, the security log's retention, the tile
+    provider); the operator's statements (CWC_OPERATOR_*, CWC_PRIVACY_*) are plain text, shown
+    escaped (th:text), and the contact is a link only when PrivacyNotice built one.
+-->
+<head th:replace="~{layout :: head('Privacy')}"></head>
+<body class="page-privacy">
+<header th:replace="~{layout :: header}"></header>
+<main id="main" class="content privacy" tabindex="-1">
+    <h1>Privacy</h1>
+    <p class="lead">What this site keeps about you, why, and for how long.</p>
+
+    <section aria-labelledby="operator-heading">
+        <h2 id="operator-heading">Who runs this site</h2>
+        <p th:if="${privacy.operatorNamed()}" id="operator">
+            This site is run by <span id="operator-name" th:text="${privacy.operatorName()}">Example</span>.
+            Contact:
+            <a th:if="${privacy.contactHref() != null}" id="operator-contact" th:href="${privacy.contactHref()}"
+               th:text="${privacy.operatorContact()}">privacy@example.org</a><span
+                th:if="${privacy.contactHref() == null}" id="operator-contact"
+                th:text="${privacy.operatorContact()}">by post</span>.
+        </p>
+        <p th:unless="${privacy.operatorNamed()}" id="operator" class="notice">
+            The operator of this site has not named themselves here yet, or not said how to reach them.
+            <span th:if="${!privacy.operatorName().isEmpty()}">Name given: <span id="operator-name"
+                    th:text="${privacy.operatorName()}">Example</span>.</span>
+            <span th:if="${!privacy.operatorContact().isEmpty()}">Contact given: <span id="operator-contact"
+                    th:text="${privacy.operatorContact()}">privacy@example.org</span>.</span>
+        </p>
+        <p>The operator decides what happens to the data described here and answers questions about it,
+            for example to see, correct or delete your data.</p>
+    </section>
+
+    <section aria-labelledby="kept-heading">
+        <h2 id="kept-heading">What the site keeps</h2>
+
+        <h3>Your account</h3>
+        <p>Your username and account type, your first and last name and your e-mail address (from the
+            registration), your phone number and address if you add them on your profile page, whether the
+            account is banned, and when it was created. Your password is kept only as a salted hash (PBKDF2),
+            never as the password itself. It is used to sign you in, to show your username on your reports and
+            to let the administrators, who see these details, manage the accounts. It is kept until the account is deleted (below).</p>
+
+        <h3>Your reports</h3>
+        <p>Each water source report keeps its place (latitude and longitude), the type and condition of the
+            water, the time it was filed and your username; each purity report its place, the overall
+            condition, the virus and contaminant values, the time and your username. Everyone signed in sees
+            the water source reports with the reporter's username; workers and managers also see the purity
+            reports. Reports are kept as long as the site runs, also after the account that filed them is
+            deleted.</p>
+
+        <h3>Sessions</h3>
+        <p>While you are signed in, the server keeps a session: a hash of its secret token, when it started
+            and was last used, your internet address and your browser's or app's User-Agent. A session in
+            the browser ends after <span id="web-idle" th:text="${webIdle}">30 minutes</span> without use and
+            at the latest <span id="web-absolute" th:text="${webAbsolute}">12 hours</span> after signing in;
+            in the desktop app after <span th:text="${desktopIdle}">14 days</span> without use and at the latest
+            after <span th:text="${desktopAbsolute}">30 days</span>. Signing out deletes it, and sessions that
+            have ended are deleted every night. When the server ends a session (for example after a password
+            change or a ban), a hash of its token and the reason are kept for
+            <span th:text="${revocationsKept}">30 days</span> (then deleted in the nightly clean-up), so that
+            the app can say why.</p>
+
+        <h3>Cookies</h3>
+        <p>The site sets two cookies, both only to sign you in safely: <code th:text="${sessionCookie}">__Host-cwc_session</code>
+            holds your session's token (for at most <span th:text="${webAbsolute}">12 hours</span>), and
+            <code th:text="${csrfCookie}">__Host-cwc_csrf</code> a token that protects your requests against
+            other sites (until the browser closes). There are no tracking or analytics cookies, and the pages
+            keep no other data in your browser (no local storage).</p>
+
+        <h3>The security log</h3>
+        <p>To protect the accounts and to look into misuse, the server records security events: sign-ins
+            that succeed or fail (under the username that was typed), locked sign-ins, registrations,
+            password changes, bans, unbans and deletions of accounts, signing an account out everywhere,
+            refused actions, request limits that were reached, and imports of desktop databases. Each event
+            has the time, the usernames involved, a short detail and the internet address it came from. Only
+            administrators can read the log. Events are kept for
+            <span id="security-log-days" th:text="${securityLogDays}">365</span> days (then deleted in the
+            nightly clean-up).</p>
+
+        <h3>Failed sign-ins and request limits</h3>
+        <p>For the lockout after repeated wrong passwords, each failed sign-in is also kept with the typed
+            username and the time for <span id="login-failures" th:text="${loginFailuresKept}">1 day</span>
+            (then deleted in the nightly clean-up). The limits on requests per internet address (and, for
+            filing reports, per account) are counted in the server's memory only and are forgotten after a
+            few hours at most.</p>
+
+        <h3>The web server's access log</h3>
+        <p id="access-log" th:if="${!privacy.accessLog().isEmpty()}" th:text="${privacy.accessLog()}">Access log.</p>
+        <p id="access-log" th:if="${privacy.accessLog().isEmpty()}">The web server in front of this site may
+            keep an access log of the requests, with your internet address; the operator has not stated what
+            it keeps or for how long.</p>
+
+        <h3>The server's own log</h3>
+        <p>The server and its database also write an operational log, to run the site and to find faults. It
+            records sign-ins, registrations and failed sign-ins with the username (for failed ones as it was
+            typed), refused actions and who filed which report with the username, the internet address of
+            requests that reached a request limit (for filing reports, the internal account number), the
+            internal account numbers in administrators' actions and password changes, the report of an
+            import of desktop databases with the usernames it names, and errors, which can contain a
+            username or other values that were sent.
+            <span id="server-log" th:if="${!privacy.serverLog().isEmpty()}"
+                  th:text="${privacy.serverLog()}">The log is kept for 14 days.</span><span
+                    id="server-log" th:if="${privacy.serverLog().isEmpty()}">The operator has not stated how
+                long this log is kept.</span></p>
+
+        <h3>Backups</h3>
+        <p>Backups of the database contain all of the above as it was when they were made.
+            <span id="backup-retention" th:if="${!privacy.backupRetention().isEmpty()}"
+                  th:text="${privacy.backupRetention()}">Backups are kept for 14 days.</span><span
+                    id="backup-retention" th:if="${privacy.backupRetention().isEmpty()}">Backups may exist; the
+                operator has not stated how long they and their copies are kept.</span></p>
+    </section>
+
+    <section aria-labelledby="map-heading">
+        <h2 id="map-heading">The map</h2>
+        <p>The map's images come from <strong id="tile-host" th:text="${tileHost}">tiles.example.org</strong>.
+            Your browser loads them directly from there, so that provider sees your internet address and which
+            part of the map you look at. "Use my location" asks your browser for your position only when you
+            click it. The map then shows that area, so your browser loads that area's images from the tile
+            provider, which can therefore learn your approximate position; the position itself is sent to
+            this site only if you file a report at that place. When there are no reports to show, the map
+            starts at the region of your device's time zone, which the tile provider can then see as well.</p>
+    </section>
+
+    <section aria-labelledby="delete-heading">
+        <h2 id="delete-heading">Deleting your account</h2>
+        <p>An administrator deletes accounts; ask the operator. Deleting an account removes its password hash,
+            names, e-mail address, phone number and address, and ends all its sessions; the username can then
+            be registered again. Kept are: the account's username, type and the times it was created and
+            deleted; its reports, with the username; its security log events until they are deleted after
+            <span th:text="${securityLogDays}">365</span> days; and the backups made before, until they are
+            deleted as described above.</p>
+    </section>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+<script type="module" th:src="@{${assets + '/js/layout.js'}}"></script>
+</body>
+</html>

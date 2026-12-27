@@ -139,6 +139,17 @@ class WebPagesTest {
 
         assertEquals(200, page(web, "/signin").status());
         assertEquals(200, page(web, "/register").status());
+        // The privacy notice without the operator's settings says what it does not know.
+        Response privacy = page(web, "/privacy");
+        assertEquals(200, privacy.status());
+        String text = privacy.body().replaceAll("\\s+", " ");
+        assertTrue(text.contains("The operator of this site has not named themselves here yet"), text);
+        assertTrue(text.contains("Backups may exist; the operator has not stated how long they and their copies are kept."),
+                text);
+        assertTrue(text.contains("may keep an access log of the requests, with your internet address; the operator has "
+                + "not stated what it keeps or for how long."), text);
+        assertTrue(text.contains("<strong id=\"tile-host\">tile.openstreetmap.org</strong>"), text);
+        assertTrue(text.contains("The operator has not stated how long this log is kept."), text);
         // The API still answers with a problem, and the desktop app is never redirected.
         Response api = web.get("/api/v1/source-reports");
         assertEquals(401, api.status());
@@ -244,6 +255,8 @@ class WebPagesTest {
         Map<String, Response> pages = new LinkedHashMap<>();
         pages.put("/signin", page(browser(), "/signin"));
         pages.put("/register", page(browser(), "/register"));
+        pages.put("/privacy", page(browser(), "/privacy"));
+        pages.put("/privacy (signed in)", page(manager, "/privacy"));
         pages.put("/nowhere", page(manager, "/nowhere"));
         for (String path : PAGES) {
             pages.put(path, page(manager, path));

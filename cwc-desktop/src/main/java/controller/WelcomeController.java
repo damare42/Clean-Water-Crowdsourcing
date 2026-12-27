@@ -55,6 +55,8 @@ public class WelcomeController implements Page {
     private Button createAccountButton;
     @FXML
     private ComboBox<String> connectionChoice;
+    @FXML
+    private HBox privacyRow;
 
     private final ProgressIndicator busyIndicator = new ProgressIndicator();
     private Main application;
@@ -114,7 +116,19 @@ public class WelcomeController implements Page {
         items.add(CONNECT_TO_SERVER);
         connectionChoice.getItems().setAll(items);
         connectionChoice.getSelectionModel().select(application.getBackend().isRemote() ? 1 : 0);
+        boolean remote = application.getBackend().privacyPage().isPresent();
+        privacyRow.setVisible(remote);
+        privacyRow.setManaged(remote);
         showingConnection = false;
+    }
+
+    /**
+     * Opens the server's privacy notice ({@code <server>/privacy}) in the system browser; the
+     * address comes from the configured server.
+     */
+    @FXML
+    private void privacyPressed() {
+        application.getBackend().privacyPage().ifPresent(url -> application.openExternalLink(url.toString()));
     }
 
     static String serverItem(ServerConfig server) {

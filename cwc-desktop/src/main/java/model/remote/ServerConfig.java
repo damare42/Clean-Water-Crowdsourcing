@@ -159,6 +159,15 @@ public final class ServerConfig {
     }
 
     /**
+     * @return the server's privacy notice (its web client's {@code /privacy} page), on this server
+     */
+    public URI privacyPage() {
+        URI url = base.resolve("privacy");
+        checkSameServer(url);
+        return url;
+    }
+
+    /**
      * @return the base URL as text, without the trailing "/" (what the user sees and what is remembered)
      */
     public String url() {

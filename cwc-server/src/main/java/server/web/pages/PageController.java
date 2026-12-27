@@ -16,13 +16,16 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import server.auth.CurrentSession;
 import server.auth.PasswordChangeService;
+import server.config.CwcProperties;
 import server.persistence.ServerEventType;
+import server.persistence.jdbc.JdbcSecurityLogRepository;
 import server.reports.DenialThrottle;
 import server.reports.ReportsService;
 import server.web.TileProvider;
 import server.web.WebPages;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -51,13 +54,17 @@ public class PageController {
     private final ReportsService reports;
     private final TileProvider tiles;
     private final WebAssets assets;
+    private final PrivacyNotice privacy;
+    private final CwcProperties properties;
     private final String tileAttribution;
     /** The security log's event types and their labels (JSON), as the desktop app shows them. */
     private final String eventLabels;
 
     public PageController(DenialThrottle access, ReportsService reports, TileProvider tiles, JsonMapper json,
-                          WebAssets assets) {
+                          WebAssets assets, PrivacyNotice privacy, CwcProperties properties) {
         this.access = access;
+        this.privacy = privacy;
+        this.properties = properties;
         this.reports = reports;
         this.assets = assets;
         this.tiles = tiles;
@@ -93,6 +100,35 @@ public class PageController {
         model.addAllAttributes(PageModel.common(request, "", assets));
         model.addAttribute("accountTypes", AccountType.selfRegistrable());
         return "register";
+    }
+
+    /**
+     * The privacy notice, signed in or not: what the server keeps, why and for how long, from
+     * its real settings, and the operator's statements ({@link PrivacyNotice}). With
+     * CWC_PRIVACY_URL it redirects to the operator's own notice.
+     */
+    @GetMapping("/privacy")
+    String privacy(HttpServletRequest request, Model model) {
+        if (privacy.redirect() != null) {
+            return "redirect:" + privacy.redirect();
+        }
+        model.addAllAttributes(PageModel.common(request, "", assets));
+        model.addAttribute("privacy", privacy);
+        CwcProperties.Sessions sessions = properties.getSessions();
+        model.addAttribute("webIdle", PrivacyNotice.words(sessions.getWebIdle()));
+        model.addAttribute("webAbsolute", PrivacyNotice.words(sessions.getWebAbsolute()));
+        model.addAttribute("desktopIdle", PrivacyNotice.words(sessions.getDesktopIdle()));
+        model.addAttribute("desktopAbsolute", PrivacyNotice.words(sessions.getDesktopAbsolute()));
+        // Revocations are pruned after the longest a session can live (MaintenanceJob).
+        model.addAttribute("revocationsKept", PrivacyNotice.words(sessions.getDesktopAbsolute()));
+        model.addAttribute("loginFailuresKept", PrivacyNotice.words(JdbcSecurityLogRepository.LOGIN_FAILURE_RETENTION));
+        model.addAttribute("securityLogDays", properties.getSecurityLog().getRetentionDays());
+        model.addAttribute("sessionCookie", properties.getWeb().sessionCookieName());
+        model.addAttribute("csrfCookie", properties.getWeb().csrfCookieName());
+        URI tileOrigin = URI.create(tiles.origin());
+        model.addAttribute("tileHost", tileOrigin.getPort() == -1 ? tileOrigin.getHost()
+                : tileOrigin.getHost() + ":" + tileOrigin.getPort());
+        return "privacy";
     }
 
     @GetMapping("/map")
