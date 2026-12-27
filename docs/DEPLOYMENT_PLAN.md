@@ -118,7 +118,9 @@ the operator decides whether it is enough for where they run it.
    (harmless here: only Caddy publishes 80 and 443, but worth knowing). Swap on a 2 GB host,
    because the image build runs next to PostgreSQL and the server.
 2. DNS `A`/`AAAA` records, then the README's quick start from a release tag
-   (`git checkout vX.Y.Z`), the tile settings and the operator settings (D3). The server sends
+   (`git checkout vX.Y.Z`), the tile settings and the operator settings (D3; required:
+   `CWC_OPERATOR_NAME`, `CWC_OPERATOR_CONTACT` and `CWC_PRIVACY_BACKUP_RETENTION`, the last
+   the same period as the off-site copies in step 4). The server sends
    HSTS from its first HTTPS answer, so the domain is committed to HTTPS from then on.
 3. Checks after the first start: the services' states, the migrate and server logs, the first
    administrator, sign-in from a browser and from the desktop app. CI never starts Caddy, so
@@ -159,8 +161,8 @@ gets access to the host or the accounts.
 
 **Acceptance:** the site answers over HTTPS with a valid certificate, `http://` redirects, and
 `/actuator` is 404 from outside; a browser and the desktop app (Connect to a server…) can
-register, sign in and file a report; a backup exists on another machine; the restore drill
-passed on the host.
+register, sign in and file a report; `/privacy` names the operator and states the backup
+retention; a backup exists on another machine; the restore drill passed on the host.
 
 ### D7 — Launch
 
