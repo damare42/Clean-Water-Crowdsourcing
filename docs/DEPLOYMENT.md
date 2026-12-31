@@ -46,7 +46,8 @@ this runbook is the order to do things in and what to check. The plan behind it 
   OpenStreetMap's own tile servers are not allowed for a public site.
 - **An e-mail address** for the certificate authority's notices (`CWC_ACME_EMAIL`).
 - **Storage for the off-site copies** of the backups, at a different provider than the VPS:
-  S3-compatible object storage (step 4.2 lists what it must support).
+  S3-compatible object storage with versioning and, preferably, object lock in compliance mode
+  (step 4.2 lists what it must support).
 - **A password manager**, for the passwords and keys you create on the way.
 
 **Choices to make first:**
@@ -58,9 +59,10 @@ this runbook is the order to do things in and what to check. The plan behind it 
   the log limits and the pinned images). Never run `master`.
 - **Who runs the site**, as it will appear on the privacy notice (`/privacy`): a name and a
   contact (an e-mail address or an `https://` page).
-- **How long the off-site copies are kept**, e.g. a 30-day deletion rule, which with the
-  provider's delays means about 32 days (step 4.2). It goes into the privacy notice (step 2.4)
-  and into the storage's deletion rules (step 4.2), and both must say the same.
+- **How long the off-site copies are kept**, e.g. about 32 days: a 30-day deletion rule plus
+  the storage's delays, with object lock (setup A in step 4.2), or about 45 days without it
+  (setup B). It goes into the privacy notice (step 2.4) and into the storage's deletion rules
+  (step 4.2), and both must say the same.
 
 **Time:** about two to three hours the first time, plus the time your DNS change takes to be
 seen (minutes to hours). The first image build alone takes 5 to 15 minutes.
@@ -329,6 +331,7 @@ CWC_TILE_KEY=your-public-browser-key
 # Required for this runbook: who runs the site, and how long backups are kept.
 CWC_OPERATOR_NAME="Example Water Trust"
 CWC_OPERATOR_CONTACT=privacy@example.org
+# With object lock (step 4.2, setup A); without it (setup B) the copies are kept about 45 days.
 CWC_PRIVACY_BACKUP_RETENTION="Backups are made every night. The 14 newest are kept on this server; encrypted copies are kept by our storage provider for about 32 days and then deleted."
 ```
 
@@ -336,9 +339,9 @@ CWC_PRIVACY_BACKUP_RETENTION="Backups are made every night. The 14 newest are ke
   for the software (it only warns), but **required here**: the privacy notice at `/privacy`
   shows them to your visitors (README, [Privacy (server)](../README.md#privacy-server)).
 - The backup sentence must match what step 4 sets up: the number of backups kept on the server
-  (`CWC_BACKUP_KEEP`, default 14, one per night) and the off-site period, about two days more
-  than the storage's deletion rule (step 4.2).
-  If you change either later, change the sentence too.
+  (`CWC_BACKUP_KEEP`, default 14, one per night) and the off-site period, about N + M + 1
+  days: about 32 days with object lock, about 45 without (step 4.2, the table at its end). If
+  you change either later, change the sentence too.
 - Leave `CWC_PRIVACY_ACCESS_LOG` and `CWC_PRIVACY_SERVER_LOG` unset: `compose.yaml` fills in
   sentences that match its log limits.
 - Restrict the tile key to `cwc.example.org` in the provider's account: every visitor can see it.
@@ -549,40 +552,66 @@ off-site copy below is not optional.
 The copies are encrypted on the VPS with [age](https://age-encryption.org) to a key whose
 **secret half is never on the VPS**: it lives only in your password manager. The VPS can
 encrypt new copies but not read old ones. They are uploaded with [rclone](https://rclone.org)
-to S3-compatible object storage, with a key that can add files but not delete them; the storage
-deletes old copies by itself. So a break-in on the VPS can neither read nor delete the copies.
+to S3-compatible object storage, with a key that can list, read and upload files but not delete
+them; the storage deletes old copies by itself.
+
+S3 has no "upload but never replace" right: a key that can upload can also **overwrite** a file
+of the same name. The nightly script never does (`--ignore-existing`, step 4.3), but someone with
+root on the VPS can. What protects the copies against that depends on the setup:
+
+- **Setup A, with object lock (use this one).** The storage refuses to delete or overwrite a
+  locked version before its lock ends, whatever key asks. A break-in on the VPS can **neither
+  read nor destroy** copies younger than N days (it can only put new versions on top, which you
+  see in 4.4, and the locked earlier versions stay).
+- **Setup B, without object lock** (only if your provider has none). Versioning keeps an
+  overwritten copy as an earlier ("noncurrent") version for M days. A break-in can still not
+  read the copies, but it can overwrite them: you notice that with the weekly check (4.4), and
+  you can get the earlier versions back for M days. So M must be longer than the time between
+  your checks.
 
 Set up at your storage provider (each provider's console names these differently; see its
 documentation):
 
-1. **A private bucket**, e.g. `cwc-backups`, in the region you chose.
-2. **Versioning** on the bucket, so that a file that is overwritten or deleted keeps its
-   earlier version.
-3. **Deletion rules** (lifecycle rules) for the whole bucket. This is the pruning: the provider
+1. **A private bucket**, e.g. `cwc-backups`, in the region you chose, with **versioning**.
+   For setup A, turn on **object lock** when you create it (most providers allow this only at
+   creation; it needs versioning), in **compliance mode** with a **default retention of N
+   days** (N is your period, e.g. 30). Every uploaded copy is then locked until N days after its
+   upload. Governance mode is not enough: a key with the right permission can lift it.
+2. **Deletion rules** (lifecycle rules) for the whole bucket. This is the pruning: the provider
    runs them every day, and they need no credentials on the VPS. With versioning, one rule is
    not enough: when a file "expires", the storage only puts a delete marker on top of it, and the
-   data stays as a **noncurrent version** until a second rule removes that. So set all of these
-   (N is your period, e.g. 30 days):
+   data stays as a noncurrent version until a second rule removes that. So set all of these:
    - **current versions expire** N days after they were uploaded (this adds the delete marker);
-   - **noncurrent versions are deleted** 1 day after they became noncurrent (this deletes the
-     data; the day counts from the delete marker, not from the upload);
+   - **noncurrent versions are deleted** M days after they became noncurrent (this deletes the
+     data; the days count from when the version became noncurrent, not from the upload):
+     **M = 1** in setup A, **M = 14** in setup B (longer than the weekly check, 4.4);
    - **expired delete markers are removed** (markers with no versions left under them);
    - **incomplete multipart uploads are removed** after 1 day (an interrupted upload otherwise
      stays in the bucket, invisible in listings and billed).
 
-   The rules run once a day and the provider can be up to about a day late with them, so a copy
-   is really gone **about N + 2 days** after it was uploaded: with N = 30, about 32 days. That total is what your visitors are told:
-   write it into `CWC_PRIVACY_BACKUP_RETENTION` (the example in step 2.4 says "about 32 days"),
-   or set N two days below the period you state there.
-4. **An access key for this bucket only** that may list, read and upload files, but **not
-   delete** them (and cannot change the bucket's settings or its rules). Note the endpoint URL,
-   the region, the key id and the secret.
+   With object lock the rules still do the pruning: a delete marker can be put on a locked
+   version (that hides it but deletes nothing), and the storage deletes a noncurrent version
+   only once its lock has ended. In setup A the lock ends N days after the upload, about when
+   the rules reach the copy anyway. An overwritten copy stays locked, and so kept, until its
+   own N days are over.
+3. **An access key for this bucket only** that may list, read and upload files, but **not
+   delete** them and cannot change the bucket's settings, its lock or its rules. If it may also
+   list versions, step 4.4 can check them from the VPS. Note the endpoint URL, the region, the
+   key id and the secret. (In setup A a key that can delete could still only add delete markers
+   or delete unlocked versions; leave the right out all the same. In setup B a key without the
+   right to delete is required: if your provider cannot issue one, use another provider.)
 
-   If your provider cannot issue a key without the right to delete, use another provider, or
-   turn on **object lock in compliance mode** with a default retention of N days (most providers
-   allow this only when the bucket is created, and it needs versioning): then no key, yours
-   included, can delete a copy before it is N days old, and the rules above remove it
-   afterwards. (Governance mode is not enough: a key with the right permission can lift it.)
+**How long the copies are really kept:** the rules run once a day and the provider can be up to
+about a day late with them, so a copy is gone **about N + M + 1 days** after its upload:
+
+| Setup | N | M | Copies kept | The sentence for `CWC_PRIVACY_BACKUP_RETENTION` (step 2.4) |
+|---|---|---|---|---|
+| A, object lock | 30 | 1 | about 32 days | "… encrypted copies are kept by our storage provider for about 32 days and then deleted." |
+| B, no object lock | 30 | 14 | about 45 days | "… encrypted copies are kept by our storage provider for about 45 days and then deleted." |
+
+That total is what your visitors are told. Write it into `CWC_PRIVACY_BACKUP_RETENTION`, or
+choose the period you want to state and set N to that period minus M + 1 days (e.g. 45 days
+stated, M = 14: N = 30).
 
 On **your own computer** (not the VPS), install age (`apt install age`, `brew install age`, or
 the project's releases) and create the key pair:
@@ -607,8 +636,8 @@ type = s3
 provider = Other
 endpoint = https://s3.example.net
 region = example-region-1
-access_key_id = KEY-ID-FROM-STEP-4
-secret_access_key = SECRET-FROM-STEP-4
+access_key_id = KEY-ID-FROM-ITEM-3
+secret_access_key = SECRET-FROM-ITEM-3
 no_check_bucket = true
 EOF
 sudo nano /etc/cwc-offsite/rclone.conf                         # put in the real values
@@ -674,7 +703,9 @@ backup:
 read or upload in that bucket, or `no_check_bucket = true` is missing. The script stops at the
 first error and tries the rest the next night. A copy that is already in the bucket under the
 same name is never replaced (`--ignore-existing`); an interrupted upload leaves no file there,
-so it is simply tried again.
+so it is simply tried again. With object lock, an error that asks for a `Content-MD5` or
+checksum header means the provider wants one for locked buckets: see rclone's S3 documentation
+for your provider.
 
 ### 4.4 Are backups being made?
 
@@ -687,9 +718,33 @@ sudo rclone --config /etc/cwc-offsite/rclone.conf lsl offsite:cwc-backups | sort
 ```
 
 You should see a `backup.sh: wrote …` and a `cwc-offsite-copy: … is off-site` line for last night,
-the newest dump from last night, and its copy. Look at the storage console once too: no files
-or versions older than about N + 2 days (the rules work, step 4.2), and none were deleted
-early. The real test is the restore drill (step 5).
+the newest dump from last night, and its copy.
+
+**Then check that no copy was overwritten.** Every copy is uploaded once and never replaced, so
+each name must have **exactly one version**. If the key may list versions, from the VPS:
+
+```sh
+sudo rclone --config /etc/cwc-offsite/rclone.conf lsl --s3-versions offsite:cwc-backups | sort -k4
+```
+
+This lists earlier versions too, with a version date added to their names: there should be
+none. (`AccessDenied` means the key may not list versions: use the console.) Then, or instead,
+look at the bucket in the storage console, with its versions shown: each copy should have one
+version, last modified in the night its name says (`cwc-cwc-20260101T021700Z.dump.age` on 1
+January, a few minutes after 02:17 UTC). The console shows the storage's own times; the times
+`rclone lsl` prints are the ones rclone stored, which whoever uploads can choose. Look at the
+console once a month in any case: no copies or versions older than the period you stated (step
+4.2, N + M + 1 days; the rules work), and none deleted early.
+
+**If you find an earlier version** of a copy, or a copy last modified days after the time in its
+name, someone overwrote it: treat it as a break-in on the VPS (rotate the storage key in the
+storage console first, then investigate the VPS). The earlier versions are the real copies. With
+object lock they are kept until N days after their upload; without it, for M days after the
+overwrite, so act at once. Restore from such a version by downloading it on your own computer
+(the console, or rclone with `--s3-version-at` and a time before the overwrite) and follow the
+off-site variant of the drill (step 5).
+
+The real test is the restore drill (step 5).
 
 ## 5. The restore drill
 

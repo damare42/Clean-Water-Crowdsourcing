@@ -1357,7 +1357,7 @@ tools/                          gen-zone-coordinates.py (regenerates the time-zo
                                 package.sh / smoke-test.sh (installers), make-icons.py
 docs/MODERNIZATION_PLAN.md      Modernization phases and status
 docs/PHASE4_PLAN.md             Phase 4 (shared server): decisions, architecture, milestones
-docs/DEPLOYMENT_PLAN.md         The deployment's milestones (D1 to D6)
+docs/DEPLOYMENT_PLAN.md         The deployment's milestones (D1 to D7)
 docs/DEPLOYMENT.md              Runbook: from an empty VPS to a running site, backups, updates
 docs/api/openapi.json           Generated OpenAPI document of the server API
 .github/workflows/ci.yml        GitHub Actions: ./mvnw -B verify, the server's integration
