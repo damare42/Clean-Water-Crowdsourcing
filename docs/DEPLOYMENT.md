@@ -58,8 +58,9 @@ this runbook is the order to do things in and what to check. The plan behind it 
   the log limits and the pinned images). Never run `master`.
 - **Who runs the site**, as it will appear on the privacy notice (`/privacy`): a name and a
   contact (an e-mail address or an `https://` page).
-- **How long the off-site copies are kept**, e.g. 30 days. It goes into the privacy notice
-  (step 2.4) and into the storage's deletion rule (step 4.2), and both must say the same.
+- **How long the off-site copies are kept**, e.g. a 30-day deletion rule, which with the
+  provider's delays means about 32 days (step 4.2). It goes into the privacy notice (step 2.4)
+  and into the storage's deletion rules (step 4.2), and both must say the same.
 
 **Time:** about two to three hours the first time, plus the time your DNS change takes to be
 seen (minutes to hours). The first image build alone takes 5 to 15 minutes.
@@ -310,14 +311,15 @@ CWC_TILE_KEY=your-public-browser-key
 # Required for this runbook: who runs the site, and how long backups are kept.
 CWC_OPERATOR_NAME="Example Water Trust"
 CWC_OPERATOR_CONTACT=privacy@example.org
-CWC_PRIVACY_BACKUP_RETENTION="Backups are made every night. The 14 newest are kept on this server; encrypted copies are kept by our storage provider for 30 days and then deleted."
+CWC_PRIVACY_BACKUP_RETENTION="Backups are made every night. The 14 newest are kept on this server; encrypted copies are kept by our storage provider for about 32 days and then deleted."
 ```
 
 - `CWC_OPERATOR_NAME`, `CWC_OPERATOR_CONTACT` and `CWC_PRIVACY_BACKUP_RETENTION` are optional
   for the software (it only warns), but **required here**: the privacy notice at `/privacy`
   shows them to your visitors (README, [Privacy (server)](../README.md#privacy-server)).
 - The backup sentence must match what step 4 sets up: the number of backups kept on the server
-  (`CWC_BACKUP_KEEP`, default 14, one per night) and the off-site deletion period (step 4.2).
+  (`CWC_BACKUP_KEEP`, default 14, one per night) and the off-site period, about two days more
+  than the storage's deletion rule (step 4.2).
   If you change either later, change the sentence too.
 - Leave `CWC_PRIVACY_ACCESS_LOG` and `CWC_PRIVACY_SERVER_LOG` unset: `compose.yaml` fills in
   sentences that match its log limits.
@@ -515,15 +517,33 @@ Set up at your storage provider (each provider's console names these differently
 documentation):
 
 1. **A private bucket**, e.g. `cwc-backups`, in the region you chose.
-2. **Versioning** (or object lock) on the bucket, so that overwriting a file keeps the earlier
-   version.
-3. **A deletion rule** (lifecycle rule) that deletes files, and earlier versions, a fixed number
-   of days after they were uploaded: the same period as in `CWC_PRIVACY_BACKUP_RETENTION` (30
-   days in the example). This is the pruning: it runs at the provider every day, and needs no
-   credentials on the VPS.
+2. **Versioning** on the bucket, so that a file that is overwritten or deleted keeps its
+   earlier version.
+3. **Deletion rules** (lifecycle rules) for the whole bucket. This is the pruning: the provider
+   runs them every day, and they need no credentials on the VPS. With versioning, one rule is
+   not enough: when a file "expires", the storage only puts a delete marker on top of it, and the
+   data stays as a **noncurrent version** until a second rule removes that. So set all of these
+   (N is your period, e.g. 30 days):
+   - **current versions expire** N days after they were uploaded (this adds the delete marker);
+   - **noncurrent versions are deleted** 1 day after they became noncurrent (this deletes the
+     data; the day counts from the delete marker, not from the upload);
+   - **expired delete markers are removed** (markers with no versions left under them);
+   - **incomplete multipart uploads are removed** after 1 day (an interrupted upload otherwise
+     stays in the bucket, invisible in listings and billed).
+
+   The rules run once a day and the provider can be up to about a day late with them, so a copy
+   is really gone **about N + 2 days** after it was uploaded: with N = 30, about 32 days. That total is what your visitors are told:
+   write it into `CWC_PRIVACY_BACKUP_RETENTION` (the example in step 2.4 says "about 32 days"),
+   or set N two days below the period you state there.
 4. **An access key for this bucket only** that may list, read and upload files, but **not
-   delete** them (and cannot change the bucket's settings). Note the endpoint URL, the region,
-   the key id and the secret.
+   delete** them (and cannot change the bucket's settings or its rules). Note the endpoint URL,
+   the region, the key id and the secret.
+
+   If your provider cannot issue a key without the right to delete, use another provider, or
+   turn on **object lock in compliance mode** with a default retention of N days (most providers
+   allow this only when the bucket is created, and it needs versioning): then no key, yours
+   included, can delete a copy before it is N days old, and the rules above remove it
+   afterwards. (Governance mode is not enough: a key with the right permission can lift it.)
 
 On **your own computer** (not the VPS), install age (`apt install age`, `brew install age`, or
 the project's releases) and create the key pair:
@@ -629,8 +649,8 @@ sudo rclone --config /etc/cwc-offsite/rclone.conf lsl offsite:cwc-backups | sort
 
 You should see a `backup.sh: wrote …` and a `cwc-offsite-copy: … is off-site` line for last night,
 the newest dump from last night, and its copy. Look at the storage console once too: no files
-older than your deletion period (the rule works), and none were deleted early. The real test is
-the restore drill (step 5).
+or versions older than about N + 2 days (the rules work, step 4.2), and none were deleted
+early. The real test is the restore drill (step 5).
 
 ## 5. The restore drill
 
