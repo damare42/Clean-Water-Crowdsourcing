@@ -525,6 +525,7 @@ The log grows by a few lines a night. Let logrotate (part of Ubuntu) keep a year
 ```sh
 sudo tee /etc/logrotate.d/cwc-backup >/dev/null <<'EOF'
 /var/log/cwc-backup.log {
+    su root adm
     monthly
     rotate 12
     compress
@@ -536,7 +537,9 @@ sudo logrotate --debug /etc/logrotate.d/cwc-backup
 ```
 
 `--debug` only shows what it would do: you should see `/var/log/cwc-backup.log` named and no
-`error:` lines.
+`error:` lines. (`su root adm` is what Ubuntu's `/etc/logrotate.conf` sets for every file; it
+is repeated here because `/var/log` is group-writable and a test of this file alone does not
+read that setting.)
 
 A backup on the same disk does not survive the disk, the VPS or the provider account: the
 off-site copy below is not optional.
@@ -869,6 +872,13 @@ version from 3.2 is higher than the one you noted):
   git checkout v1.1.1
   docker compose build
   backup=cwc-cwc-20260101T021700Z.dump        # the backup you made in 7.1
+  sudo test -s "backups/$backup" && echo found
+  ```
+
+  **Stop here unless it printed `found`:** the next commands replace the database, so the
+  backup must be there first (`sudo ls backups` lists the names). Then, in the same shell:
+
+  ```sh
   docker compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres <<'SQL'
   drop database if exists cwc;
   create database cwc owner cwc_owner;
@@ -876,16 +886,20 @@ version from 3.2 is higher than the one you noted):
   grant connect, temporary on database cwc to cwc_owner;
   grant connect on database cwc to cwc_app;
   SQL
-  sudo docker compose cp "backups/$backup" db:/tmp/restore.dump
-  docker compose exec db sh -c \
-    'PGPASSWORD="$(cat /run/secrets/db_migration_password)" pg_restore --exit-on-error --single-transaction \
-       -h localhost -U cwc_owner -d cwc /tmp/restore.dump; status=$?; rm -f /tmp/restore.dump; exit $status'
-  docker compose up -d
+  sudo docker compose cp "backups/$backup" db:/tmp/restore.dump \
+    && docker compose exec db sh -c \
+      'PGPASSWORD="$(cat /run/secrets/db_migration_password)" pg_restore --exit-on-error --single-transaction \
+         -h localhost -U cwc_owner -d cwc /tmp/restore.dump; status=$?; rm -f /tmp/restore.dump; exit $status' \
+    && docker compose up -d
   ```
 
   These are steps 2 to 4 of [deploy/RESTORE.md](../deploy/RESTORE.md) (`deploy/backups` is
   root-only, hence `sudo` for the copy). You should see `DROP DATABASE`, `CREATE DATABASE`,
-  `REVOKE`, `GRANT`, `GRANT`, nothing from `pg_restore`, and the containers starting. Then do
+  `REVOKE`, `GRANT`, `GRANT`, nothing from `pg_restore`, and the containers starting. The `&&`
+  starts the site only if the copy and the restore succeeded: if `pg_restore` printed an error,
+  the containers stay stopped and `cwc` is empty. Do not run `docker compose up -d` then (its
+  `migrate` would create an empty schema and the server would serve an empty site); fix the
+  cause, e.g. the backup's name, and run the SQL and the restore again. Then do
   RESTORE.md step 4's checks and step 3 of this runbook; 3.2 shows the version you noted in
   7.1. Everything written since that backup is lost, and everyone signs in again.
 
