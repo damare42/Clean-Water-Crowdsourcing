@@ -71,20 +71,46 @@ The commands are for **Ubuntu 24.04 LTS**. Other distributions need the equivale
 
 ### 1.1 A user with sudo, SSH keys only
 
-Log in as root (or the provider's first user) once, and create your own user:
+Log in once with the key the provider set up: as the provider's first user if there is one
+(on Ubuntu images often `ubuntu`), otherwise as root. Then create your own user. The commands
+use `sudo`, which the first user needs and which also works as root:
 
 ```sh
-adduser you
-usermod -aG sudo you
-install -d -m 0700 -o you -g you /home/you/.ssh
-cp ~/.ssh/authorized_keys /home/you/.ssh/authorized_keys     # the key you logged in with
-chown you:you /home/you/.ssh/authorized_keys && chmod 600 /home/you/.ssh/authorized_keys
+sudo adduser you
+sudo usermod -aG sudo you
+sudo install -d -m 0700 -o you -g you /home/you/.ssh
+sudo install -m 0600 -o you -g you ~/.ssh/authorized_keys /home/you/.ssh/authorized_keys
+sudo grep -c 'command=' /home/you/.ssh/authorized_keys
 ```
 
-(No key on the server yet? From your own computer: `ssh-copy-id you@203.0.113.10`, after
-`adduser`.) **Open a second terminal and check that `ssh you@203.0.113.10` works and that
-`sudo -v` accepts your password** before you go on. Keep that session open until 1.2 is
-done.
+You should see `0`. The `~` is the home of the user you are logged in as, so the key comes from
+**that user's own** `authorized_keys`, the one your login just used. Do not copy root's file
+when the provider has a first user: on Ubuntu cloud images it can start each key with options
+such as `no-port-forwarding,…,command="echo 'Please login as the user …';…;exit 142"`, and a
+key copied with them logs you straight out again. If you see a number other than `0`, open the
+file with `sudo nano /home/you/.ssh/authorized_keys` and delete everything before
+`ssh-ed25519` (or `ssh-rsa`, `ecdsa-sha2-…`) on each line.
+
+(No key on the server for any user? From your own computer, after `adduser`:
+`ssh-copy-id you@203.0.113.10`; password logins still work at this point.)
+
+**Then, in a second terminal on your own computer, log in with the key and nothing else**
+before you go on:
+
+```sh
+ssh -o PreferredAuthentications=publickey -o PasswordAuthentication=no you@203.0.113.10
+sudo -v
+```
+
+You should get a shell as `you` without ssh asking for a password, and `sudo -v` should accept
+your password. The two `-o` options make ssh fail instead of falling back to a password, so this
+proves the key works on its own.
+
+**If it fails:** `Permission denied (publickey)` means the key is not in
+`/home/you/.ssh/authorized_keys`, or the owner or mode is wrong (`sudo ls -la /home/you/.ssh`
+must show `drwx------ you you` for `.` and `-rw------- you you` for the file). A "Please login as
+the user …" message and a closed connection mean the options above are still in the file. Keep
+the first session open until 1.2 is done.
 
 ### 1.2 No password logins, no root login
 
@@ -109,8 +135,20 @@ permitrootlogin no
 The file name starts with `00-` on purpose: sshd keeps the **first** value it reads, and some
 cloud images ship a file such as `50-cloud-init.conf` that turns password logins back on.
 
-**If it fails:** if `sshd -t` prints an error, fix the file before reloading. If you cannot log
-in afterwards, use the provider's web console to undo the change.
+**Now, before you close any session,** open a **new** login from your own computer with the
+same command as in 1.1:
+
+```sh
+ssh -o PreferredAuthentications=publickey -o PasswordAuthentication=no you@203.0.113.10
+```
+
+You should get a shell as `you`. Only then close the old sessions. (`ssh root@203.0.113.10`
+is refused from now on.)
+
+**If it fails:** if `sshd -t` prints an error, fix the file before restarting. If the new login
+fails, undo the change from the session that is still open
+(`sudo rm /etc/ssh/sshd_config.d/00-cwc.conf && sudo systemctl restart ssh`), then find the
+cause with 1.1's checks. If you have no session left, use the provider's web console.
 
 ### 1.3 Firewall
 
