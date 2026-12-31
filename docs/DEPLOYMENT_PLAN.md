@@ -127,7 +127,8 @@ the operator decides whether it is enough for where they run it.
    check it here: Caddy's log shows the certificate obtained, `http://` redirects to
    `https://`, and `/actuator/health` answers 404 from outside.
 4. Backups: the nightly cron line, a copy to another machine or object storage (the copy is
-   encrypted, and the host's credentials can only add files, not delete them), and how long the
+   encrypted, and the host's credentials cannot delete or replace copies: object lock in
+   compliance mode, see [DEPLOYMENT.md](DEPLOYMENT.md) 4.2), and how long the
    copies are kept (the same period as `CWC_PRIVACY_BACKUP_RETENTION`, D3). The copy's
    credentials and encryption key live only on the host and in the owner's password manager,
    never in `deploy/.env.example` or the repository.

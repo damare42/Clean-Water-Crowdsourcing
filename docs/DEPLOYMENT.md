@@ -720,29 +720,47 @@ sudo rclone --config /etc/cwc-offsite/rclone.conf lsl offsite:cwc-backups | sort
 You should see a `backup.sh: wrote …` and a `cwc-offsite-copy: … is off-site` line for last night,
 the newest dump from last night, and its copy.
 
-**Then check that no copy was overwritten.** Every copy is uploaded once and never replaced, so
-each name must have **exactly one version**. If the key may list versions, from the VPS:
+**Then check that no copy was overwritten.** Every copy is uploaded once and never replaced.
+The deletion rules of 4.2 do leave earlier versions behind, though: at N days a copy gets a
+delete marker, and its data stays as an earlier (noncurrent) version for M more days, plus up
+to a day. So there are always some: about 14 in setup B, one or two in setup A. Tell them apart
+from overwrites by the date in the name. The cut-off is N days ago:
+
+```sh
+date -u -d '30 days ago' +cwc-cwc-%Y%m%dT%H%M%SZ      # N = 30
+```
+
+Names that sort before it are expired copies, names after it are live ones (e.g. with N = 30,
+on 15 March the cut-off is 13 February). If the key may list versions, from the VPS:
 
 ```sh
 sudo rclone --config /etc/cwc-offsite/rclone.conf lsl --s3-versions offsite:cwc-backups | sort -k4
 ```
 
-This lists earlier versions too, with a version date added to their names: there should be
-none. (`AccessDenied` means the key may not list versions: use the console.) Then, or instead,
-look at the bucket in the storage console, with its versions shown: each copy should have one
-version, last modified in the night its name says (`cwc-cwc-20260101T021700Z.dump.age` on 1
-January, a few minutes after 02:17 UTC). The console shows the storage's own times; the times
-`rclone lsl` prints are the ones rclone stored, which whoever uploads can choose. Look at the
-console once a month in any case: no copies or versions older than the period you stated (step
-4.2, N + M + 1 days; the rules work), and none deleted early.
+This lists every current version under its plain name and every earlier version with `-v` and a
+version date added to its name. (`AccessDenied` means the key may not list versions: use the
+console, with its versions shown.)
 
-**If you find an earlier version** of a copy, or a copy last modified days after the time in its
-name, someone overwrote it: treat it as a break-in on the VPS (rotate the storage key in the
-storage console first, then investigate the VPS). The earlier versions are the real copies. With
+- **Expected:** an earlier version with **no plain name beside it**, whose name is before the
+  cut-off. That is an expired copy waiting for the noncurrent rule; the console shows it under a
+  delete marker.
+- **An overwrite:** for a name **after** the cut-off, an earlier version next to the current
+  one; or a current version whose last-modified time in the **console** is later than the night
+  in its name plus a few hours (`cwc-cwc-20260101T021700Z.dump.age` should show 1 January, soon
+  after 02:17 UTC). Use the console for the times: it shows the storage's own, while the times
+  `rclone lsl` prints are the ones rclone stored, which whoever uploads can choose.
+
+Look at the console once a month in any case: nothing older than the period you stated (step
+4.2, N + M + 1 days; the rules work), no plain name more than a couple of days before the
+cut-off (the expiry rule runs), and no copies deleted early.
+
+**If you find an overwrite,** treat it as a break-in on the VPS: rotate the storage key in the
+storage console first, then investigate the VPS. The earlier versions are the real copies. With
 object lock they are kept until N days after their upload; without it, for M days after the
-overwrite, so act at once. Restore from such a version by downloading it on your own computer
-(the console, or rclone with `--s3-version-at` and a time before the overwrite) and follow the
-off-site variant of the drill (step 5).
+overwrite, so act at once. Restore from such a version by downloading it on your own computer,
+from the console, or with a current rclone there (1.61 or later; Ubuntu 24.04's package is
+older) and `--s3-version-at` with a time before the overwrite. Then follow the off-site variant
+of the drill (step 5).
 
 The real test is the restore drill (step 5).
 
