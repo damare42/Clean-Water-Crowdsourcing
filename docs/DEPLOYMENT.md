@@ -162,8 +162,9 @@ sudo ufw enable
 sudo ufw status verbose
 ```
 
-You should see `Status: active`, `Default: deny (incoming)`, and the four rules (each also
-with `(v6)`).
+`ufw enable` warns `Command may disrupt existing ssh connections. Proceed with operation
+(y|n)?`: answer `y` (port 22 is allowed above, so your session stays). You should see
+`Status: active`, `Default: deny (incoming)`, and the four rules (each also with `(v6)`).
 
 **Docker and UFW:** ports that Docker publishes bypass UFW's rules (Docker writes its own
 firewall rules). That is harmless here: only Caddy publishes ports, and only 80 and 443. Do not
@@ -182,10 +183,26 @@ not the containers: those are updated by releases (step 7). Some updates need a 
 (`/var/run/reboot-required` exists then): reboot in a quiet hour with `sudo reboot`; the stack
 starts again by itself.
 
+By default unattended-upgrades installs only **Ubuntu's security updates**. Docker Engine
+(1.5) comes from Docker's own repository, so `docker-ce`, `containerd.io` and the plugins are
+**not** updated by it. Update everything once a month, and when Docker announces a security
+fix, in a quiet hour:
+
+```sh
+sudo apt-get update && sudo apt-get upgrade
+docker compose -f /srv/Clean-Water-Crowdsourcing/deploy/compose.yaml ps
+```
+
+An update of `docker-ce` or `containerd.io` restarts Docker and with it the containers (the site
+is away for a minute); `ps` should show them up again (step 3.1). (Adding Docker's repository to
+unattended-upgrades' `Allowed-Origins` would do this every night, unattended; this runbook keeps
+it a step you watch.)
+
 ### 1.5 Docker Engine and the Compose plugin
 
-Install Docker from **Docker's own apt repository** (Ubuntu's `docker.io` package does not
-come with the Compose v2 plugin this runbook uses). Follow
+Install Docker from **Docker's own apt repository**: it has current releases of Docker Engine
+and the Compose plugin, while Ubuntu's own packages (`docker.io`, and `docker-compose-v2` for
+Compose) work but are often older. Follow
 <https://docs.docker.com/engine/install/ubuntu/>, section "Install using the apt repository":
 it adds Docker's signing key and repository, then installs the packages `docker-ce`,
 `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin` and `docker-compose-plugin`. Take the
@@ -197,7 +214,8 @@ sudo docker run --rm hello-world
 docker compose version
 ```
 
-You should see "Hello from Docker!" and `Docker Compose version v2.x` (or newer).
+You should see "Hello from Docker!" and `Docker Compose version v2.x` or later (e.g. v5.x):
+the plugin, with `docker compose` as two words; the old `docker-compose` (v1) is not supported.
 
 To run `docker` without `sudo`, add yourself to the `docker` group and log in again:
 
@@ -502,6 +520,24 @@ server's own housekeeping at 03:17; the off-site part follows in 4.3):
 17 2 * * * cd /srv/Clean-Water-Crowdsourcing/deploy && docker compose run --rm -T backup >> /var/log/cwc-backup.log 2>&1
 ```
 
+The log grows by a few lines a night. Let logrotate (part of Ubuntu) keep a year of it:
+
+```sh
+sudo tee /etc/logrotate.d/cwc-backup >/dev/null <<'EOF'
+/var/log/cwc-backup.log {
+    monthly
+    rotate 12
+    compress
+    missingok
+    notifempty
+}
+EOF
+sudo logrotate --debug /etc/logrotate.d/cwc-backup
+```
+
+`--debug` only shows what it would do: you should see `/var/log/cwc-backup.log` named and no
+`error:` lines.
+
 A backup on the same disk does not survive the disk, the VPS or the provider account: the
 off-site copy below is not optional.
 
@@ -757,9 +793,12 @@ db:/tmp/restore.dump`), then delete it with `rm /home/you/restore.dump`; delete 
   sudo du -sh /srv/Clean-Water-Crowdsourcing/deploy/backups
   ```
 
-  Keep at least 20 % of the disk free. Old server images build up with updates:
-  `docker image prune` deletes the ones no container uses (`cwc-server:local` stays), and
-  `docker builder prune` the build cache (the next build is slower).
+  Keep at least 20 % of the disk free. Old images build up with updates. After a rebuild the
+  previous server image is left without a tag: `docker image prune` deletes such untagged
+  images only. `docker image prune -a` also deletes tagged images that no container uses, such
+  as the previous release's PostgreSQL and Caddy images and the build's base images (the next
+  build downloads those again). `docker builder prune` deletes the build cache (the next build
+  is slower). None of them touches the volumes, so the data stays.
 - **The certificate:** Caddy renews it by itself, long before it expires. Read the e-mails that
   reach `CWC_ACME_EMAIL`, but do not rely on them (Let's Encrypt has stopped sending expiry
   reminders): the uptime check's certificate warning, or this, tells you the date:
@@ -777,7 +816,8 @@ db:/tmp/restore.dump`), then delete it with `rm /home/you/restore.dump`; delete 
 images are pinned, so the VPS gets them only through a release (README,
 [Run your own server](../README.md#run-your-own-server), "Base images and their updates"). Expect
 a release soon after a security fix, and at least one a month while base-image updates are
-waiting. Read the release's CHANGELOG section first.
+waiting. Read the release's CHANGELOG section first. (Docker Engine itself is updated with
+`apt-get`, once a month: step 1.4.)
 
 ### 7.1 Update
 

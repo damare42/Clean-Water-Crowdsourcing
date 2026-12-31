@@ -746,7 +746,9 @@ and your `.env`:
 
 ```sh
 git clone https://github.com/damare42/Clean-Water-Crowdsourcing.git
-cd Clean-Water-Crowdsourcing/deploy
+cd Clean-Water-Crowdsourcing
+git checkout vX.Y.Z      # the newest release, from the Releases page; never run master
+cd deploy
 cp .env.example .env && chmod 600 .env     # then fill in CWC_DOMAIN and CWC_ACME_EMAIL
 # Three different random passwords, one file each (see "Passwords" below for the modes).
 install -d -m 0700 secrets

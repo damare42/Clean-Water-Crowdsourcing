@@ -35,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   release tags; base-image fixes reach a server through a release (README, "Run your own
   server").
 
+### Fixed
+- `deploy/RESTORE.md`: copying a backup into the database container needs `sudo`, as
+  `deploy/backups` belongs to root (mode 0700); the copy in the container is now removed even
+  when `pg_restore` fails.
+
 ## [1.1.0] - 2026-12-20
 
 The desktop app can now share reports through a Clean Water Crowdsourcing server. On the
