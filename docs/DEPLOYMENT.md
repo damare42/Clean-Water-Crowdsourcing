@@ -662,7 +662,7 @@ months, and after changing anything in steps 4.1 to 4.3. The full restore proced
 - **The roles exist** already: skip creating them in step 2.
 - **Restore into `cwc_restore_test`**, never into `cwc`: in step 2 and 3, write
   `cwc_restore_test` wherever RESTORE.md says the database `cwc`, and **do not** run its
-  `drop database if exists cwc`.
+  `drop database if exists cwc` (the drill drops only `cwc_restore_test`).
 - **Check with SQL** instead of signing in (RESTORE.md step 4 checks a live server).
 - **Drop the test database** afterwards.
 
@@ -673,6 +673,7 @@ cd /srv/Clean-Water-Crowdsourcing/deploy
 newest="$(sudo ls backups | grep -E '^cwc-cwc-[0-9]{8}T[0-9]{6}Z\.dump$' | sort | tail -n 1)"
 echo "$newest"
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres <<'SQL'
+drop database if exists cwc_restore_test;
 create database cwc_restore_test owner cwc_owner;
 revoke all on database cwc_restore_test from public;
 grant connect, temporary on database cwc_restore_test to cwc_owner;
@@ -681,11 +682,14 @@ SQL
 sudo docker compose cp "backups/$newest" db:/tmp/restore.dump
 docker compose exec db sh -c \
   'PGPASSWORD="$(cat /run/secrets/db_migration_password)" pg_restore --exit-on-error --single-transaction \
-     -h localhost -U cwc_owner -d cwc_restore_test /tmp/restore.dump && rm /tmp/restore.dump'
+     -h localhost -U cwc_owner -d cwc_restore_test /tmp/restore.dump; status=$?; rm -f /tmp/restore.dump; exit $status'
 ```
 
-You should see the name of last night's backup, then `CREATE DATABASE`, `REVOKE`, `GRANT`,
-`GRANT`, then nothing from `pg_restore` (it prints only errors).
+You should see the name of last night's backup, then `DROP DATABASE` (with a notice
+`database "cwc_restore_test" does not exist, skipping` unless an earlier drill left one behind,
+which is replaced), `CREATE DATABASE`, `REVOKE`, `GRANT`, `GRANT`, then nothing from
+`pg_restore` (it prints only errors). The copy in the container is removed even if `pg_restore`
+fails.
 
 Check it, comparing the restored copy with the live database:
 
@@ -808,21 +812,42 @@ version from 3.2 is higher than the one you noted):
   git checkout v1.1.1
   docker compose up -d --build
   ```
+
+  Then check as in step 3. If the older release's `migrate` fails or its server does not start
+  (its log says `The database schema does not match this server: …`), restore the backup as
+  below all the same. That happens, for example, when a newer migration that cannot run in a
+  transaction failed half-way and left its changes and a failed entry in the schema history.
 - **The schema version changed:** restore the backup you made before the update. The older
   release would start on the newer schema (its `migrate` only warns, e.g. `Schema "public" has
   a version (6) that is newer than the latest available migration (5) !`, puts back its own
   runtime grants, and its server accepts newer migrations that succeeded), but its code was not
-  written for the newer tables, so it can fail or write wrong data. So:
+  written for the newer tables, so it can fail or write wrong data. So, in `deploy/`, with the
+  name of the backup from 7.1:
 
   ```sh
   docker compose stop caddy server
   git checkout v1.1.1
   docker compose build
+  backup=cwc-cwc-20260101T021700Z.dump        # the backup you made in 7.1
+  docker compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres <<'SQL'
+  drop database if exists cwc;
+  create database cwc owner cwc_owner;
+  revoke all on database cwc from public;
+  grant connect, temporary on database cwc to cwc_owner;
+  grant connect on database cwc to cwc_app;
+  SQL
+  sudo docker compose cp "backups/$backup" db:/tmp/restore.dump
+  docker compose exec db sh -c \
+    'PGPASSWORD="$(cat /run/secrets/db_migration_password)" pg_restore --exit-on-error --single-transaction \
+       -h localhost -U cwc_owner -d cwc /tmp/restore.dump; status=$?; rm -f /tmp/restore.dump; exit $status'
+  docker compose up -d
   ```
 
-  then follow [deploy/RESTORE.md](../deploy/RESTORE.md) from step 2 (drop and re-create `cwc`,
-  restore the backup from 7.1) to step 4 (`docker compose up -d` and the checks). Everything
-  written since that backup is lost, and everyone signs in again.
+  These are steps 2 to 4 of [deploy/RESTORE.md](../deploy/RESTORE.md) (`deploy/backups` is
+  root-only, hence `sudo` for the copy). You should see `DROP DATABASE`, `CREATE DATABASE`,
+  `REVOKE`, `GRANT`, `GRANT`, nothing from `pg_restore`, and the containers starting. Then do
+  RESTORE.md step 4's checks and step 3 of this runbook; 3.2 shows the version you noted in
+  7.1. Everything written since that backup is lost, and everyone signs in again.
 
 ### 7.3 PostgreSQL's Debian release
 
