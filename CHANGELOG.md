@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `docs/DEPLOYMENT.md`: a runbook from an empty VPS to a running site (host hardening, DNS,
+  the first start and its checks, nightly backups with an encrypted off-site copy, the restore
+  drill, monitoring, updates and the way back, importing desktop databases).
 - Web client: a privacy notice at `/privacy`, readable without an account and linked from the
   sign-in and registration pages and the footer. It says what the server keeps, why and for
   how long, from its real settings (accounts, reports, sessions and cookies, the security log,
