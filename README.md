@@ -727,7 +727,10 @@ deletes events younger than 30 days (see [Database roles](#database-roles)).
 
 `deploy/` has what you need to run the server for others: a container image, a Docker Compose
 stack with PostgreSQL 16 and [Caddy](https://caddyserver.com) for automatic HTTPS, a backup
-script and a restore guide, and examples for two hosting providers.
+script and a restore guide, and examples for two hosting providers. To go from an empty VPS to
+a running site, follow the runbook [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): the host, DNS,
+the first start and its checks, nightly and off-site backups, the restore drill, monitoring,
+and updates with the way back. This section is the reference it builds on.
 
 > **Deploying is an owner action that needs your hosting account.** You need a machine or a
 > hosting provider account, a domain and its DNS, and you decide where the data lives. Nothing
@@ -743,7 +746,9 @@ and your `.env`:
 
 ```sh
 git clone https://github.com/damare42/Clean-Water-Crowdsourcing.git
-cd Clean-Water-Crowdsourcing/deploy
+cd Clean-Water-Crowdsourcing
+git checkout vX.Y.Z      # the newest release, from the Releases page; never run master
+cd deploy
 cp .env.example .env && chmod 600 .env     # then fill in CWC_DOMAIN and CWC_ACME_EMAIL
 # Three different random passwords, one file each (see "Passwords" below for the modes).
 install -d -m 0700 secrets
@@ -822,9 +827,9 @@ git checkout vX.Y.Z                  # the release, e.g. the newest on the Relea
 docker compose up -d --build         # in deploy/
 ```
 
-The migrate service applies the new migrations before the new server starts. A step-by-step
-runbook for the host, with the checks afterwards and the way back, is to come
-(`docs/DEPLOYMENT.md`, [deployment plan](docs/DEPLOYMENT_PLAN.md) D4).
+The migrate service applies the new migrations before the new server starts. The full steps,
+with the checks afterwards and the way back to the older release, are in the runbook
+([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#7-updates-and-going-back), "Updates and going back").
 
 **Base images and their updates.** The images the stack is built from and runs (Temurin 17
 JDK and 21 JRE in `deploy/Dockerfile`, PostgreSQL 16 and Caddy 2 in `compose.yaml`) are
@@ -1352,6 +1357,8 @@ tools/                          gen-zone-coordinates.py (regenerates the time-zo
                                 package.sh / smoke-test.sh (installers), make-icons.py
 docs/MODERNIZATION_PLAN.md      Modernization phases and status
 docs/PHASE4_PLAN.md             Phase 4 (shared server): decisions, architecture, milestones
+docs/DEPLOYMENT_PLAN.md         The deployment's milestones (D1 to D7)
+docs/DEPLOYMENT.md              Runbook: from an empty VPS to a running site, backups, updates
 docs/api/openapi.json           Generated OpenAPI document of the server API
 .github/workflows/ci.yml        GitHub Actions: ./mvnw -B verify, the server's integration
                                 tests against PostgreSQL 16 (two roles and one), and a gitleaks

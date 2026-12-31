@@ -70,14 +70,18 @@ pg_restore --exit-on-error --single-transaction --no-password \
   -h localhost -U cwc_owner -d cwc cwc-cwc-20260101T031700Z.dump
 ```
 
-With Docker Compose, copy the file into the database container and restore there:
+With Docker Compose, copy the file into the database container and restore there. `backups/`
+belongs to root and is private (mode 0700), so the copy needs `sudo`:
 
 ```sh
-docker compose cp backups/cwc-cwc-20260101T031700Z.dump db:/tmp/restore.dump
+sudo docker compose cp backups/cwc-cwc-20260101T031700Z.dump db:/tmp/restore.dump
 docker compose exec db sh -c \
   'PGPASSWORD="$(cat /run/secrets/db_migration_password)" pg_restore --exit-on-error --single-transaction \
-     -h localhost -U cwc_owner -d cwc /tmp/restore.dump && rm /tmp/restore.dump'
+     -h localhost -U cwc_owner -d cwc /tmp/restore.dump; status=$?; rm -f /tmp/restore.dump; exit $status'
 ```
+
+The copy in the container is removed whether `pg_restore` worked or not; the command still
+fails if it failed.
 
 `--single-transaction` makes it all or nothing. Owners and the runtime role's grants are
 restored with the tables, so nothing else needs granting.
