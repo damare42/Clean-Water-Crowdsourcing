@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2027-01-01
+
+This release prepares the server for running as a public site. It adds a privacy notice, a
+deployment runbook, and safer defaults in the Docker Compose setup. For the desktop app, the
+only change is a link to the server's privacy notice in server mode. Reports kept on this
+computer and the database file are unchanged.
+
+If you run a server, update it from this release's tag, following "Updates" in the README.
+Before the update, set the new operator settings `CWC_OPERATOR_NAME`, `CWC_OPERATOR_CONTACT`
+and `CWC_PRIVACY_BACKUP_RETENTION` in `deploy/.env`. The server starts without them, but it
+warns, and the privacy notice then says the operator has not named themselves. The database
+schema is unchanged (version 5), so going back to 1.1.0 needs no restore. The server and its
+web client are still released as source code only, and the installers below contain the
+desktop app only.
+
 ### Added
 - `docs/DEPLOYMENT.md`: a runbook from an empty VPS to a running site (host hardening, DNS,
   the first start and its checks, nightly backups with an encrypted off-site copy, the restore
@@ -159,6 +174,7 @@ First packaged release of the desktop app. Reports are stored on this computer o
 - The map is now drawn completely; parts used to stay grey (#2).
 - The security log's Detail column wraps instead of cutting text off (#4).
 
-[Unreleased]: https://github.com/damare42/Clean-Water-Crowdsourcing/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/damare42/Clean-Water-Crowdsourcing/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/damare42/Clean-Water-Crowdsourcing/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/damare42/Clean-Water-Crowdsourcing/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/damare42/Clean-Water-Crowdsourcing/releases/tag/v1.0.0
