@@ -15,8 +15,10 @@ computer and the database file are unchanged.
 
 If you run a server, update it from this release's tag, following "Updates" in the README.
 Before the update, set the new operator settings `CWC_OPERATOR_NAME`, `CWC_OPERATOR_CONTACT`
-and `CWC_PRIVACY_BACKUP_RETENTION` in `deploy/.env`. The server starts without them, but it
-warns, and the privacy notice then says the operator has not named themselves. The database
+and `CWC_PRIVACY_BACKUP_RETENTION` in `deploy/.env`. The server starts without them. While
+the name or the contact is missing it warns, and the privacy notice says that the operator has
+not named themselves. Without the retention, it says that the operator has not stated how long
+backups are kept. The database
 schema is unchanged (version 5), so going back to 1.1.0 needs no restore. The server and its
 web client are still released as source code only, and the installers below contain the
 desktop app only.
