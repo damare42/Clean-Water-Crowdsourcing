@@ -19,8 +19,13 @@ and `CWC_PRIVACY_BACKUP_RETENTION` in `deploy/.env`. The server starts without t
 name or the contact is missing it warns, and the privacy notice says that the operator has not
 named themselves. Without the retention, it says that the operator has not stated how long
 backups are kept. The database schema is unchanged (version 5), so going back to 1.1.0 needs no
-restore. The server and its web client are still released as source code only, and the
-installers below contain the desktop app only.
+restore. The database image is now pinned to `postgres:16.16-trixie` (1.1.0 used
+`postgres:16`). Before updating, check which Debian release your database runs on with `docker
+compose exec db grep VERSION_CODENAME /etc/os-release`. If it is not `trixie`, do this update
+as described in "PostgreSQL's Debian release" in the README (a backup, then the new image, then
+rebuilding the indexes), because a different Debian release can sort text differently. The
+server and its web client are still released as source code only, and the installers below
+contain the desktop app only.
 
 ### Added
 - `docs/DEPLOYMENT.md`: a runbook from an empty VPS to a running site (host hardening, DNS,
